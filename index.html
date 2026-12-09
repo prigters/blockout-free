@@ -4,19 +4,25 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
 <meta name="theme-color" content="#1b1f3a">
-<title>Block Out Free – Kleuren sorteerpuzzel</title>
+<title>Slide Out – gratis blokkenpuzzel</title>
 <style>
-*{box-sizing:border-box;-webkit-tap-highlight-color:transparent;user-select:none}
-html,body{margin:0;height:100%;background:#1b1f3a;color:#fff;font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent;user-select:none;-webkit-user-select:none}
+html,body{margin:0;height:100%;background:#1b1f3a;color:#fff;font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;overflow:hidden}
 body{display:flex;flex-direction:column;align-items:center}
-header{width:100%;max-width:640px;display:flex;align-items:center;justify-content:space-between;padding:14px 16px}
-h1{font-size:20px;margin:0}
-.lvl{font-weight:700;background:#2c3263;padding:6px 14px;border-radius:20px}
-#board{flex:1;width:100%;max-width:640px;display:flex;flex-wrap:wrap;gap:18px 14px;align-content:center;justify-content:center;padding:10px 16px}
-.tube{width:58px;height:calc(var(--cap)*40px + 14px);border:3px solid #6b74c9;border-top-color:#8e97e6;border-radius:8px 8px 22px 22px;background:#252a52;display:flex;flex-direction:column-reverse;padding:5px;gap:2px;cursor:pointer;transition:transform .15s,border-color .15s}
-.tube.sel{transform:translateY(-14px);border-color:#ffd84d}
-.tube.done{border-color:#4ade80}
-.blk{height:36px;border-radius:7px;box-shadow:inset 0 -4px 0 rgba(0,0,0,.2),inset 0 3px 0 rgba(255,255,255,.3)}
+header{width:100%;max-width:640px;display:flex;align-items:center;justify-content:space-between;padding:12px 16px}
+h1{font-size:18px;margin:0}
+.nav{display:flex;align-items:center;gap:8px}
+.lvl{font-weight:700;background:#2c3263;padding:6px 14px;border-radius:20px;min-width:92px;text-align:center}
+.arrow{padding:6px 12px}
+#info{font-size:14px;opacity:.8;height:20px}
+#stage{flex:1;display:flex;align-items:center;justify-content:center;width:100%}
+#board{position:relative;border:8px solid #3a4080;border-radius:12px;background-color:#252a52;touch-action:none}
+.cell{position:absolute;border:1px solid rgba(255,255,255,.05)}
+.gate{position:absolute;border-radius:4px}
+.blk{position:absolute;border-radius:10px;cursor:grab;touch-action:none;transition:left .18s ease-out,top .18s ease-out,opacity .22s,transform .22s;box-shadow:inset 0 -6px 0 rgba(0,0,0,.22),inset 0 4px 0 rgba(255,255,255,.3);display:flex;align-items:center;justify-content:center;font-size:26px;font-weight:800;color:rgba(0,0,0,.55)}
+.blk.out{opacity:0;pointer-events:none;transform:scale(.7)}
+.blk.hint{animation:pulse .7s infinite alternate}
+@keyframes pulse{to{filter:brightness(1.5);transform:scale(1.04)}}
 footer{display:flex;gap:10px;padding:14px 16px 26px}
 button{font:inherit;font-weight:700;color:#fff;background:#4c56b8;border:0;border-radius:12px;padding:12px 18px;cursor:pointer}
 button:active{transform:scale(.96)}
@@ -27,80 +33,292 @@ button:disabled{opacity:.4}
 </style>
 </head>
 <body>
-<header><h1>🧩 Block Out Free</h1><div class="lvl" id="lvl">Level 1</div></header>
-<div id="board"></div>
+<header>
+<h1>🧩 Slide Out</h1>
+<div class="nav"><button class="arrow" id="prev">‹</button><div class="lvl" id="lvl">Level 1</div><button class="arrow" id="nextL">›</button></div>
+</header>
+<div id="info"></div>
+<div id="stage"><div id="board"></div></div>
 <footer>
 <button id="undo">↩ Terug</button>
 <button id="restart">⟲ Opnieuw</button>
-<button id="add">＋ Buis</button>
+<button id="hint">💡 Hint</button>
 </footer>
-<div id="win"><h2>🎉 Level gehaald!</h2><button id="next">Volgend level</button></div>
+<div id="win"><h2>🎉 Level gehaald!</h2><div id="winInfo"></div><button id="next">Volgend level</button></div>
+
 <script>
-const COLORS=['#ef4444','#3b82f6','#22c55e','#facc15','#a855f7','#fb923c','#14b8a6','#ec4899','#84cc16','#94a3b8','#7c2d12','#e0f2fe'];
-const CAP=4;
-let level=+localStorage.getItem('bof-level')||1;
-let tubes,hist,sel,extraUsed,seed;
+/* Regels: sleep een blok in een richting. Het schuift tot het een muur of ander blok raakt.
+   Een blok verlaat het bord via een poort van zijn eigen kleur, als het er helemaal in past. */
+const COLORS=['#ef4444','#3b82f6','#22c55e','#facc15','#a855f7','#fb923c','#14b8a6','#ec4899','#84cc16','#94a3b8'];
+const DIRS=[[0,-1],[1,0],[0,1],[-1,0]];     // 0 boven, 1 rechts, 2 onder, 3 links
+const ARROWS=['↑','→','↓','←'];
 
+let seed=1;
 function rng(){seed|=0;seed=seed+0x6D2B79F5|0;let t=Math.imul(seed^seed>>>15,1|seed);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296}
+const ri=n=>Math.floor(rng()*n);
 
+/* ---------- logica ---------- */
+function overlap(a,b,aw,ah,bw,bh,x2,y2){return a<x2+bw&&a+aw>x2&&b<y2+ah&&b+ah>y2}
+// level = {W,H,blocks:[{w,h,c}],gates:[{c,side,p,len}]}, state = [{x,y,out}]
+function slide(L,st,i,d){
+  const b=L.blocks[i],[dx,dy]=DIRS[d];
+  let x=st[i].x,y=st[i].y,steps=0;
+  for(;;){
+    const nx=x+dx,ny=y+dy;
+    if(nx<0||ny<0||nx+b.w>L.W||ny+b.h>L.H){
+      const lo=d%2===0?x:y,hi=lo+(d%2===0?b.w:b.h);
+      const g=L.gates.some(g=>g.c===b.c&&g.side===d&&lo>=g.p&&hi<=g.p+g.len);
+      return g?{x,y,out:true,steps:steps+1}:(steps?{x,y,out:false,steps}:null);
+    }
+    let hit=false;
+    for(let j=0;j<st.length;j++){
+      if(j===i||st[j].out)continue;
+      const o=L.blocks[j];
+      if(nx<st[j].x+o.w&&nx+b.w>st[j].x&&ny<st[j].y+o.h&&ny+b.h>st[j].y){hit=true;break}
+    }
+    if(hit)return steps?{x,y,out:false,steps}:null;
+    x=nx;y=ny;steps++;
+  }
+}
+const key=st=>st.map(b=>b.out?'o':String.fromCharCode(48+b.y*10+b.x)).join('');
+function solve(L,start,cap){
+  const k0=key(start);
+  if(start.every(b=>b.out))return[];
+  const prev=new Map([[k0,null]]);
+  let q=[{st:start,k:k0}];
+  while(q.length){
+    const nq=[];
+    for(const {st,k} of q){
+      for(let i=0;i<st.length;i++){
+        if(st[i].out)continue;
+        for(let d=0;d<4;d++){
+          const r=slide(L,st,i,d);
+          if(!r)continue;
+          const ns=st.slice();ns[i]={x:r.x,y:r.y,out:r.out};
+          const nk=key(ns);
+          if(prev.has(nk))continue;
+          prev.set(nk,{k,i,d});
+          if(ns.every(b=>b.out)){
+            const path=[];let c=nk;
+            while(prev.get(c)){const p=prev.get(c);path.push([p.i,p.d]);c=p.k}
+            return path.reverse();
+          }
+          if(prev.size>cap)return null;
+          nq.push({st:ns,k:nk});
+        }
+      }
+    }
+    q=nq;
+  }
+  return null;
+}
+
+
+function solveBest(L,start,cap){
+  const n=start.length,k0=key(start);
+  const prev=new Map([[k0,null]]);
+  const buckets=Array.from({length:n+1},()=>[]);
+  const rem=st=>st.reduce((a,b)=>a+(b.out?0:1),0);
+  if(!rem(start))return[];
+  buckets[rem(start)].push({st:start,k:k0});
+  const heads=new Array(n+1).fill(0);
+  while(true){
+    let r=0;while(r<=n&&heads[r]>=buckets[r].length)r++;
+    if(r>n)return null;
+    const {st,k}=buckets[r][heads[r]++];
+    for(let i=0;i<st.length;i++){
+      if(st[i].out)continue;
+      for(let d=0;d<4;d++){
+        const m=slide(L,st,i,d);
+        if(!m)continue;
+        const ns=st.slice();ns[i]={x:m.x,y:m.y,out:m.out};
+        const nk=key(ns);
+        if(prev.has(nk))continue;
+        prev.set(nk,{k,i,d});
+        const nr=rem(ns);
+        if(!nr){
+          const path=[];let c=nk;
+          while(prev.get(c)){const p=prev.get(c);path.push([p.i,p.d]);c=p.k}
+          return path.reverse();
+        }
+        if(prev.size>cap)return null;
+        buckets[nr].push({st:ns,k:nk});
+      }
+    }
+  }
+}
+const solveAny=(L,st)=>solve(L,st,6000)||solveBest(L,st,60000);
+
+function tryGen(l){
+  const n=Math.min(2+Math.ceil(l/2),9);
+  const S=Math.min(4+Math.floor(l/5),7);
+  const L={W:S,H:S,blocks:[],gates:[]};
+  const sizes=[[1,1],[1,2],[2,1],[1,2],[2,1],[2,2],[1,3],[3,1]].filter(s=>s[0]<=S-1&&s[1]<=S-1);
+  const st=[];
+  const colors=COLORS.slice().sort(()=>rng()-.5);
+  for(let i=0;i<n;i++){
+    let placed=false;
+    for(let t=0;t<40&&!placed;t++){
+      const [w,h]=sizes[ri(sizes.length)];
+      const x=ri(S-w+1),y=ri(S-h+1);
+      if(st.some((o,j)=>overlap(x,y,w,h,o.x,o.y,L.blocks[j].w,L.blocks[j].h)))continue;
+      L.blocks.push({w,h,c:colors[i]});st.push({x,y,out:false});placed=true;
+    }
+    if(!placed)return null;
+  }
+  for(const b of L.blocks){
+    let ok=false;
+    for(let t=0;t<30&&!ok;t++){
+      const side=ri(4),len=side%2===0?b.w:b.h;
+      const p=ri(S-len+1);
+      if(L.gates.some(g=>g.side===side&&p<g.p+g.len&&p+len>g.p))continue;
+      L.gates.push({c:b.c,side,p,len});ok=true;
+    }
+    if(!ok)return null;
+  }
+  return {L,st};
+}
 function gen(l){
   seed=l*7919+13;
-  const nc=Math.min(3+Math.floor((l-1)/2),COLORS.length);
-  const empty=l<6?2:(l<15?2:1)+ (l%3==0?1:0);
-  let pool=[];
-  for(let c=0;c<nc;c++)for(let i=0;i<CAP;i++)pool.push(c);
-  for(let i=pool.length-1;i>0;i--){const j=Math.floor(rng()*(i+1));[pool[i],pool[j]]=[pool[j],pool[i]]}
-  const t=[];
-  for(let i=0;i<nc;i++)t.push(pool.slice(i*CAP,i*CAP+CAP));
-  // voorkom reeds-opgeloste buizen
-  for(let i=0;i<nc;i++)if(t[i].every(x=>x===t[i][0])){const o=(i+1)%nc;[t[i][0],t[o][0]]=[t[o][0],t[i][0]]}
-  for(let i=0;i<empty;i++)t.push([]);
-  return t;
+  const n0=Math.min(2+Math.ceil(l/2),9);const target=n0+Math.min(Math.floor(l/3),12);
+  let best=null;const t0=performance.now();
+  for(let a=0;a<40;a++){
+    if(best&&performance.now()-t0>700)break;
+    const g=tryGen(l);
+    if(!g)continue;
+    const sol=solveAny(g.L,g.st);
+    if(!sol)continue;
+    // meteen oplosbaar in 1 zet per blok is saai: kies de moeilijkste
+    if(!best||Math.abs(sol.length-target)<Math.abs(best.par-target))best={L:g.L,st:g.st,par:sol.length};
+    if(sol.length>=target&&sol.length<=target+2)break;
+  }
+  if(!best){ // vangnet: triviaal level
+    const L={W:4,H:4,blocks:[{w:1,h:1,c:COLORS[0]}],gates:[{c:COLORS[0],side:1,p:0,len:1}]};
+    best={L,st:[{x:0,y:0,out:false}],par:1};
+  }
+  return best;
 }
 
-function start(){
-  tubes=gen(level);hist=[];sel=-1;extraUsed=false;
-  document.getElementById('win').classList.remove('show');
-  render();
-}
+/* ---------- UI ---------- */
+let level=+localStorage.getItem('so-level')||1;
+let L,state,start,par,hist,moves,els=[],cell,hintEl=null;
+const $=id=>document.getElementById(id);
+const board=$('board');
 
-function render(){
-  document.getElementById('lvl').textContent='Level '+level;
-  const b=document.getElementById('board');b.innerHTML='';
-  tubes.forEach((t,i)=>{
-    const d=document.createElement('div');
-    d.className='tube'+(i===sel?' sel':'')+(isDone(t)?' done':'');
-    d.style.setProperty('--cap',CAP);
-    t.forEach(c=>{const k=document.createElement('div');k.className='blk';k.style.background=COLORS[c];d.appendChild(k)});
-    d.onclick=()=>tap(i);
-    b.appendChild(d);
+function sizeCell(){
+  const avail=Math.min(innerWidth-48,innerHeight-230,560);
+  cell=Math.max(36,Math.min(80,Math.floor(avail/L.W)));
+}
+function build(){
+  sizeCell();
+  board.innerHTML='';els=[];
+  board.style.width=L.W*cell+'px';board.style.height=L.H*cell+'px';
+  board.style.backgroundImage='none';
+  for(let y=0;y<L.H;y++)for(let x=0;x<L.W;x++){
+    const c=document.createElement('div');c.className='cell';
+    c.style.cssText=`left:${x*cell}px;top:${y*cell}px;width:${cell}px;height:${cell}px`;
+    board.appendChild(c);
+  }
+  for(const g of L.gates){
+    const e=document.createElement('div');e.className='gate';e.style.background=g.c;
+    const T=8,m=3,s=g.len*cell-2*m;
+    if(g.side===0)e.style.cssText+=`left:${g.p*cell+m}px;top:${-T}px;width:${s}px;height:${T}px`;
+    if(g.side===2)e.style.cssText+=`left:${g.p*cell+m}px;top:${L.H*cell}px;width:${s}px;height:${T}px`;
+    if(g.side===3)e.style.cssText+=`top:${g.p*cell+m}px;left:${-T}px;height:${s}px;width:${T}px`;
+    if(g.side===1)e.style.cssText+=`top:${g.p*cell+m}px;left:${L.W*cell}px;height:${s}px;width:${T}px`;
+    e.style.background=g.c;
+    board.appendChild(e);
+  }
+  L.blocks.forEach((b,i)=>{
+    const e=document.createElement('div');e.className='blk';
+    e.style.background=b.c;e.style.width=b.w*cell-6+'px';e.style.height=b.h*cell-6+'px';
+    e.dataset.i=i;board.appendChild(e);els.push(e);
   });
-  document.getElementById('undo').disabled=!hist.length;
-  document.getElementById('add').disabled=extraUsed;
 }
-const isDone=t=>t.length===CAP&&t.every(x=>x===t[0]);
-
-function tap(i){
-  if(sel<0){if(tubes[i].length)sel=i;render();return}
-  if(sel===i){sel=-1;render();return}
-  const from=tubes[sel],to=tubes[i];
-  const c=from[from.length-1];
-  if(to.length<CAP&&(!to.length||to[to.length-1]===c)){
-    hist.push(JSON.stringify(tubes));
-    while(from.length&&from[from.length-1]===c&&to.length<CAP)to.push(from.pop());
-    sel=-1;render();
-    if(tubes.every(t=>!t.length||isDone(t))){
-      localStorage.setItem('bof-level',level+1);
-      setTimeout(()=>document.getElementById('win').classList.add('show'),350);
-    }
-  }else{sel=tubes[i].length?i:-1;render()}
+function paint(exitDir){
+  state.forEach((s,i)=>{
+    const e=els[i],b=L.blocks[i];
+    let x=s.x,y=s.y;
+    if(s.out&&s.d!==undefined){x+=DIRS[s.d][0]*.8;y+=DIRS[s.d][1]*.8}
+    e.style.left=x*cell+3+'px';e.style.top=y*cell+3+'px';
+    e.classList.toggle('out',s.out);
+    e.textContent='';
+  });
+  clearHint();
+  $('undo').disabled=!hist.length;
+  $('info').textContent=`Zetten: ${moves}  ·  Richtlijn: ${par}`;
+}
+function load(l){
+  level=Math.max(1,l);localStorage.setItem('so-level',level);
+  $('lvl').textContent='Level '+level;
+  $('win').classList.remove('show');
+  $('info').textContent='Bezig met laden…';
+  setTimeout(()=>{
+    const g=gen(level);
+    L=g.L;start=g.st;par=g.par;
+    reset();
+  },20);
+}
+function reset(){
+  state=start.map(s=>({...s}));hist=[];moves=0;
+  build();paint();
+}
+function move(i,d){
+  if(state[i].out)return;
+  const r=slide(L,state,i,d);
+  if(!r)return;
+  hist.push(state.map(s=>({...s})));
+  state[i]={x:r.x,y:r.y,out:r.out,d:r.out?d:undefined};
+  moves++;
+  paint();
+  if(state.every(s=>s.out))setTimeout(win,400);
+}
+function win(){
+  $('winInfo').textContent=`${moves} zetten (richtlijn ${par})`+(moves<=par?' ⭐ Perfect!':'');
+  $('win').classList.add('show');
+  const next=level+1;
+  if((+localStorage.getItem('so-max')||1)<next)localStorage.setItem('so-max',next);
+}
+function clearHint(){if(hintEl){hintEl.classList.remove('hint');hintEl.textContent='';hintEl=null}}
+function hint(){
+  clearHint();
+  const sol=solveAny(L,state);
+  if(!sol||!sol.length)return;
+  const [i,d]=sol[0];
+  hintEl=els[i];hintEl.classList.add('hint');hintEl.textContent=ARROWS[d];
 }
 
-undo.onclick=()=>{if(hist.length){tubes=JSON.parse(hist.pop());sel=-1;render()}};
-restart.onclick=start;
-add.onclick=()=>{if(!extraUsed){hist.push(JSON.stringify(tubes));tubes.push([]);extraUsed=true;render()}};
-next.onclick=()=>{level++;start()};
-start();
+/* slepen */
+let drag=null;
+board.addEventListener('pointerdown',e=>{
+  const t=e.target.closest('.blk');
+  if(t)drag={i:+t.dataset.i,x:e.clientX,y:e.clientY};
+});
+window.addEventListener('pointermove',e=>{
+  if(!drag)return;
+  const dx=e.clientX-drag.x,dy=e.clientY-drag.y;
+  if(Math.max(Math.abs(dx),Math.abs(dy))<Math.min(24,cell*.4))return;
+  const d=Math.abs(dx)>Math.abs(dy)?(dx>0?1:3):(dy>0?2:0);
+  const i=drag.i;drag=null;move(i,d);
+});
+window.addEventListener('pointerup',()=>drag=null);
+// toetsenbord: klik een blok, dan pijltjes
+let selI=-1;
+board.addEventListener('click',e=>{const t=e.target.closest('.blk');selI=t?+t.dataset.i:-1});
+addEventListener('keydown',e=>{
+  const d={ArrowUp:0,ArrowRight:1,ArrowDown:2,ArrowLeft:3}[e.key];
+  if(d!==undefined&&selI>=0){e.preventDefault();move(selI,d)}
+  if(e.key==='z')$('undo').click();
+});
+
+$('undo').onclick=()=>{if(hist.length){state=hist.pop();moves=Math.max(0,moves-1);paint()}};
+$('restart').onclick=reset;
+$('hint').onclick=hint;
+$('next').onclick=()=>load(level+1);
+$('prev').onclick=()=>load(level-1);
+$('nextL').onclick=()=>{if(level<(+localStorage.getItem('so-max')||1))load(level+1)};
+addEventListener('resize',()=>{if(L){build();paint()}});
+load(level);
 </script>
 </body>
 </html>
