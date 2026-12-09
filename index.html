@@ -28,7 +28,10 @@ button{font:inherit;font-weight:700;color:#fff;background:#4c56b8;border:0;borde
 button:active{transform:scale(.96)}
 button:disabled{opacity:.4}
 #win{position:fixed;inset:0;background:rgba(10,12,30,.85);display:none;flex-direction:column;align-items:center;justify-content:center;gap:16px;text-align:center}
-#win.show{display:flex}
+#win.show,#lose.show{display:flex}
+#lose{position:fixed;inset:0;background:rgba(30,10,14,.85);display:none;flex-direction:column;align-items:center;justify-content:center;gap:16px;text-align:center}
+#lose h2{font-size:30px;margin:0}
+#info.low{color:#f87171;opacity:1;font-weight:700}
 #win h2{font-size:34px;margin:0}
 </style>
 </head>
@@ -45,6 +48,7 @@ button:disabled{opacity:.4}
 <button id="hint">💡 Hint</button>
 </footer>
 <div id="win"><h2>🎉 Level gehaald!</h2><div id="winInfo"></div><button id="next">Volgend level</button></div>
+<div id="lose"><h2>😵 Geen zetten meer</h2><div>Probeer het nog eens.</div><button id="retry">⟲ Opnieuw</button></div>
 
 <script>
 /* Regels: sleep een blok in een richting. Het schuift tot het een muur of ander blok raakt.
@@ -202,7 +206,7 @@ function gen(l){
 
 /* ---------- UI ---------- */
 let level=+localStorage.getItem('so-level')||1;
-let L,state,start,par,hist,moves,els=[],cell,hintEl=null;
+let L,state,start,par,maxMoves,hist,moves,els=[],cell,hintEl=null;
 const $=id=>document.getElementById(id);
 const board=$('board');
 
@@ -246,26 +250,31 @@ function paint(exitDir){
     e.textContent='';
   });
   clearHint();
-  $('undo').disabled=!hist.length;
-  $('info').textContent=`Zetten: ${moves}  ·  Richtlijn: ${par}`;
+  $('undo').disabled=!hist.length||moves>=maxMoves;
+  const left=maxMoves-moves;
+  $('info').textContent=`Zetten: ${moves} / ${maxMoves}  ·  Richtlijn: ${par}`;
+  $('info').classList.toggle('low',left<=3);
 }
 function load(l){
   level=Math.max(1,l);localStorage.setItem('so-level',level);
   $('lvl').textContent='Level '+level;
-  $('win').classList.remove('show');
+  $('win').classList.remove('show');$('lose').classList.remove('show');
   $('info').textContent='Bezig met laden…';
   setTimeout(()=>{
     const g=gen(level);
     L=g.L;start=g.st;par=g.par;
+    // limiet: richtlijn plus speling (de richtlijn is een echte oplossing, dus altijd haalbaar)
+    maxMoves=par+Math.max(3,Math.ceil(par*0.5));
     reset();
   },20);
 }
 function reset(){
   state=start.map(s=>({...s}));hist=[];moves=0;
+  $('lose').classList.remove('show');$('win').classList.remove('show');
   build();paint();
 }
 function move(i,d){
-  if(state[i].out)return;
+  if(state[i].out||moves>=maxMoves)return;
   const r=slide(L,state,i,d);
   if(!r)return;
   hist.push(state.map(s=>({...s})));
@@ -273,6 +282,7 @@ function move(i,d){
   moves++;
   paint();
   if(state.every(s=>s.out))setTimeout(win,400);
+  else if(moves>=maxMoves)setTimeout(()=>$('lose').classList.add('show'),400);
 }
 function win(){
   $('winInfo').textContent=`${moves} zetten (richtlijn ${par})`+(moves<=par?' ⭐ Perfect!':'');
@@ -312,7 +322,8 @@ addEventListener('keydown',e=>{
   if(e.key==='z')$('undo').click();
 });
 
-$('undo').onclick=()=>{if(hist.length){state=hist.pop();moves=Math.max(0,moves-1);paint()}};
+$('undo').onclick=()=>{if(hist.length&&moves<maxMoves){state=hist.pop();paint()}};
+$('retry').onclick=reset;
 $('restart').onclick=reset;
 $('hint').onclick=hint;
 $('next').onclick=()=>load(level+1);
