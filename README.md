@@ -20,3 +20,6 @@ Open `index.html` in een browser (desktop of mobiel).
 - Zettenlimiet per level
 - Hint-knop, Terug, Opnieuw, toetsenbord (klik blok + pijltjes, `z` = terug)
 - Voortgang wordt lokaal bewaard
+
+## Extra tool
+`frames.html`: zet een video om naar screenshots (elke X seconden, PNG of JPEG, eigen breedte) en download ze als ZIP. Draait helemaal in de browser; er wordt niets geüpload.
