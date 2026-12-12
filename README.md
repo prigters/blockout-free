@@ -13,6 +13,8 @@ Open `index.html` in een browser (desktop of mobiel).
 - 1–10: rechthoekige blokken, één per kleur
 - 11–24: puzzelstukken (hoekstukken), en vanaf 16 borden met muren, trappen en uitsparingen
 - 25–44: grotere stukken (L, T, Z), rechthoekige borden, meerdere blokken per kleur
+- Vanaf level 11 wisselen de levels vast af: 3× makkelijk, 3× gemiddeld, 2× moeilijk (met label boven het bord)
+- Vanaf level 30: **tweelingborden** — twee borden in één level; ijspoorten tellen over beide borden samen af
 - Vanaf 20: **ijspoorten** — een poort met een nummer blijft dicht; het nummer daalt met elk blok dat je van het bord haalt en bij 0 gaat de poort open
 - 45+: moeilijke levels met 9 tot 12 blokken, grotere borden en meer muren
 
