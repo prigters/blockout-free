@@ -33,10 +33,17 @@ h1{font-size:18px;margin:0}
 .blk.out .c{pointer-events:none}
 .blk.hint{animation:pulse .7s infinite alternate}
 @keyframes pulse{to{filter:brightness(1.5)}}
-footer{display:flex;gap:10px;padding:14px 16px 26px}
+footer{display:flex;gap:10px;padding:14px 16px 6px}
+#resetProg{background:none;color:#8e97e6;font-size:13px;font-weight:600;min-height:44px;padding:8px 14px;text-decoration:underline;margin-bottom:14px}
+#confirm{position:fixed;inset:0;background:rgba(10,12,30,.85);display:none;flex-direction:column;align-items:center;justify-content:center;gap:16px;text-align:center;padding:24px}
+#confirm.show{display:flex}
+#confirm h2{font-size:26px;margin:0}
+#confirm .btns{display:flex;gap:10px}
+#confirm .danger{background:#dc2626}
 button{font:inherit;font-weight:700;color:#fff;background:#4c56b8;border:0;border-radius:12px;padding:12px 18px;cursor:pointer}
 button:active{transform:scale(.96)}
 button:disabled{opacity:.4}
+button.ghost{background:#2c3263}
 #win,#lose{position:fixed;inset:0;background:rgba(10,12,30,.85);display:none;flex-direction:column;align-items:center;justify-content:center;gap:16px;text-align:center}
 #lose{background:rgba(30,10,14,.85)}
 #win.show,#lose.show{display:flex}
@@ -57,7 +64,9 @@ button:disabled{opacity:.4}
 <button id="restart">⟲ Opnieuw</button>
 <button id="hint">💡 Hint</button>
 </footer>
+<button id="resetProg">Voortgang wissen</button>
 <div id="win"><h2>🎉 Level gehaald!</h2><div id="winInfo"></div><button id="next">Volgend level</button></div>
+<div id="confirm"><h2>Voortgang wissen?</h2><div id="confirmTxt"></div><div class="btns"><button id="cancelReset" class="ghost">Annuleer</button><button id="doReset" class="danger">Ja, wissen</button></div></div>
 <div id="lose"><h2>😵 Geen zetten meer</h2><div>Probeer het nog eens.</div><button id="retry">⟲ Opnieuw</button></div>
 
 <script>
@@ -579,6 +588,18 @@ addEventListener('keydown',e=>{
 // terug zet het bord terug, maar geeft de zet niet terug
 $('undo').onclick=()=>{if(hist.length&&moves<maxMoves){state=hist.pop();paint()}};
 $('retry').onclick=reset;
+// voortgang wissen: eerst bevestigen, dan terug naar level 1
+$('resetProg').onclick=()=>{
+  const max=Math.max(level,+localStorage.getItem('so-max')||1);
+  $('confirmTxt').textContent=`Je bent nu bij level ${level} (verste level: ${max}). Alles wordt teruggezet naar level 1.`;
+  $('confirm').classList.add('show');
+};
+$('cancelReset').onclick=()=>$('confirm').classList.remove('show');
+$('doReset').onclick=()=>{
+  localStorage.removeItem('so-level');localStorage.removeItem('so-max');
+  $('confirm').classList.remove('show');
+  load(1);
+};
 $('restart').onclick=reset;
 $('hint').onclick=hint;
 $('next').onclick=()=>load(level+1);
