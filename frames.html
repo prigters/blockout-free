@@ -1,0 +1,175 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Video → screenshots (ZIP)</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#1b1f3a;color:#fff;font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;padding:20px}
+main{max-width:980px;margin:0 auto}
+h1{font-size:22px;margin:0 0 4px}
+p.sub{margin:0 0 18px;opacity:.7;font-size:14px}
+#drop{border:2px dashed #6b74c9;border-radius:14px;padding:30px;text-align:center;cursor:pointer;background:#252a52}
+#drop.over{border-color:#ffd84d;background:#2c3263}
+.row{display:flex;flex-wrap:wrap;gap:14px;margin:16px 0;align-items:end}
+label{display:flex;flex-direction:column;gap:4px;font-size:13px;opacity:.9}
+input,select{font:inherit;font-size:16px;color:#fff;background:#252a52;border:1px solid #4c56b8;border-radius:8px;padding:8px 10px;min-width:120px}
+button{font:inherit;font-size:16px;min-height:44px;touch-action:manipulation;font-weight:700;color:#fff;background:#4c56b8;border:0;border-radius:10px;padding:10px 18px;cursor:pointer}
+button:disabled{opacity:.4;cursor:default}
+button.ghost{background:#2c3263}
+#info{font-size:14px;opacity:.85;margin:6px 0}
+progress{width:100%;height:10px;margin:8px 0;display:none}
+#grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px;margin-top:14px}
+.f{position:relative;background:#252a52;border-radius:8px;overflow:hidden;border:2px solid transparent}
+.f.off{opacity:.35}
+.f img{width:100%;display:block}
+.f span{position:absolute;left:4px;bottom:4px;background:rgba(0,0,0,.6);font-size:11px;padding:2px 6px;border-radius:6px}
+.f input{position:absolute;right:6px;top:6px;min-width:0;width:28px;height:28px;padding:0}
+#err{color:#f87171;font-size:14px}
+video{position:absolute;left:0;top:0;width:2px;height:2px;opacity:.01;pointer-events:none}
+</style>
+</head>
+<body>
+<main>
+<h1>🎞️ Video → screenshots</h1>
+<p class="sub">Kies een video, stel in hoe vaak er een screenshot genomen wordt en download alles als ZIP. Alles gebeurt in je browser; er wordt niets geüpload.</p>
+
+<div id="drop">Sleep een video hierheen of klik om te kiezen<br><small>mp4, webm, mov (afhankelijk van je browser)</small></div>
+<input type="file" id="file" accept="video/*" hidden>
+<div id="info"></div>
+<div id="err"></div>
+
+<div class="row" id="opts" hidden>
+  <label>Elke … seconden<input type="number" id="step" value="2" inputmode="decimal" min="0.1" step="0.1"></label>
+  <label>Van (sec)<input type="number" id="from" value="0" inputmode="decimal" min="0" step="0.1"></label>
+  <label>Tot (sec)<input type="number" id="to" value="0" inputmode="decimal" min="0" step="0.1"></label>
+  <label>Formaat<select id="fmt"><option value="jpeg">JPEG (kleiner)</option><option value="png">PNG (scherper)</option></select></label>
+  <label>Max. breedte (px)<input type="number" id="maxw" value="0" inputmode="numeric" min="0" step="10" placeholder="0 = origineel"></label>
+  <button id="go">Screenshots maken</button>
+</div>
+<progress id="prog" value="0" max="1"></progress>
+
+<div class="row" id="actions" hidden>
+  <button id="zip">⬇ Download ZIP</button>
+  <button id="all" class="ghost">Alles aan/uit</button>
+  <span id="count"></span>
+</div>
+<div id="grid"></div>
+<video id="v" muted playsinline webkit-playsinline preload="auto"></video>
+</main>
+
+<script>
+const $=id=>document.getElementById(id);
+const v=$('v');let frames=[],name='video',url=null,busy=false;
+
+/* ---- bestand kiezen ---- */
+$('drop').onclick=()=>$('file').click();
+$('file').onchange=e=>e.target.files[0]&&load(e.target.files[0]);
+['dragover','dragenter'].forEach(t=>$('drop').addEventListener(t,e=>{e.preventDefault();$('drop').classList.add('over')}));
+['dragleave','drop'].forEach(t=>$('drop').addEventListener(t,e=>{e.preventDefault();$('drop').classList.remove('over')}));
+$('drop').addEventListener('drop',e=>e.dataTransfer.files[0]&&load(e.dataTransfer.files[0]));
+
+function load(f){
+  $('err').textContent='';frames=[];$('grid').innerHTML='';$('actions').hidden=true;
+  if(url)URL.revokeObjectURL(url);
+  name=f.name.replace(/\.[^.]+$/,'').replace(/[^\w\-]+/g,'_')||'video';
+  url=URL.createObjectURL(f);v.src=url;
+  v.onerror=()=>{$('err').textContent='Deze browser kan dit videoformaat niet afspelen. Probeer Chrome, Edge of Safari, of een andere video.';$('opts').hidden=true};
+  v.onloadedmetadata=()=>{
+    $('info').textContent=`${f.name} · ${v.videoWidth}×${v.videoHeight} · ${v.duration.toFixed(1)} s`;
+    $('to').value=v.duration.toFixed(1);$('from').value=0;$('opts').hidden=false;
+  };
+}
+
+/* ---- frames maken ---- */
+// Safari stuurt 'seeked' niet altijd (bv. bij dezelfde tijd): daarom een korte time-out als vangnet
+const seek=t=>new Promise(res=>{
+  let fin=false;
+  const done=()=>{if(fin)return;fin=true;v.removeEventListener('seeked',done);clearTimeout(to);
+    // wacht tot het beeld echt klaar is om getekend te worden
+    const ready=()=>v.readyState>=2?requestAnimationFrame(()=>res()):setTimeout(ready,30);ready()};
+  const to=setTimeout(done,4000);
+  v.addEventListener('seeked',done);
+  if(Math.abs(v.currentTime-t)<0.001)setTimeout(done,50);else v.currentTime=t;
+});
+const toBlob=(c,type,q)=>new Promise(r=>c.toBlob(r,type,q));
+const fmtT=t=>{const m=Math.floor(t/60),s=(t%60).toFixed(1).padStart(4,'0');return `${m}m${s}s`};
+
+$('go').onclick=async()=>{
+  if(busy)return;busy=true;$('go').disabled=true;$('err').textContent='';
+  const step=Math.max(0.05,+$('step').value||1),from=Math.max(0,+$('from').value||0);
+  const to=Math.min(v.duration,+$('to').value||v.duration);
+  const png=$('fmt').value==='png',mw=+$('maxw').value||0;
+  let w=v.videoWidth,h=v.videoHeight;
+  if(mw&&mw<w){h=Math.round(h*mw/w);w=mw}
+  const times=[];for(let t=from;t<to-1e-6;t+=step)times.push(t);
+  if(times.length>2000){$('err').textContent=`Dat zijn ${times.length} screenshots. Kies een grotere stap (max 2000).`;busy=false;$('go').disabled=false;return}
+  frames.forEach(f=>URL.revokeObjectURL(f.thumb));frames=[];$('grid').innerHTML='';
+  const c=document.createElement('canvas');c.width=w;c.height=h;const ctx=c.getContext('2d');
+  $('prog').style.display='block';$('prog').max=times.length;$('prog').value=0;
+  for(let i=0;i<times.length;i++){
+    await seek(Math.min(times[i],v.duration-0.01));
+    ctx.drawImage(v,0,0,w,h);
+    const blob=await toBlob(c,png?'image/png':'image/jpeg',.92);
+    const fn=`${name}_${String(i+1).padStart(4,'0')}_${fmtT(times[i])}.${png?'png':'jpg'}`;
+    const fr={blob,fn,thumb:URL.createObjectURL(blob),on:true};frames.push(fr);addThumb(fr,times[i]);
+    $('prog').value=i+1;$('count').textContent=`${frames.length} screenshots`;
+    $('actions').hidden=false;
+  }
+  $('prog').style.display='none';busy=false;$('go').disabled=false;updateCount();
+};
+function addThumb(fr,t){
+  const d=document.createElement('div');d.className='f';
+  d.innerHTML=`<img src="${fr.thumb}" alt=""><span>${fmtT(t)}</span><input type="checkbox" checked>`;
+  d.querySelector('input').onchange=e=>{fr.on=e.target.checked;d.classList.toggle('off',!fr.on);updateCount()};
+  d.querySelector('img').onclick=()=>window.open(fr.thumb);
+  $('grid').appendChild(d);
+}
+function updateCount(){const n=frames.filter(f=>f.on).length;$('count').textContent=`${n} van ${frames.length} geselecteerd`;$('zip').disabled=!n}
+$('all').onclick=()=>{
+  const on=!frames.every(f=>f.on);
+  frames.forEach(f=>f.on=on);
+  document.querySelectorAll('.f').forEach(d=>{d.querySelector('input').checked=on;d.classList.toggle('off',!on)});
+  updateCount();
+};
+
+/* ---- ZIP schrijven (zonder compressie, geen externe bibliotheek) ---- */
+const CRC=(()=>{const t=new Uint32Array(256);for(let n=0;n<256;n++){let c=n;for(let k=0;k<8;k++)c=c&1?0xEDB88320^(c>>>1):c>>>1;t[n]=c>>>0}return t})();
+function crc32(b){let c=0xFFFFFFFF;for(let i=0;i<b.length;i++)c=CRC[(c^b[i])&255]^(c>>>8);return(c^0xFFFFFFFF)>>>0}
+async function makeZip(files){
+  const enc=new TextEncoder(),parts=[],central=[];let offset=0;
+  const d=new Date(),time=(d.getHours()<<11)|(d.getMinutes()<<5)|(d.getSeconds()>>1),date=((d.getFullYear()-1980)<<9)|((d.getMonth()+1)<<5)|d.getDate();
+  for(const f of files){
+    const data=new Uint8Array(await f.blob.arrayBuffer()),nm=enc.encode(f.fn),crc=crc32(data);
+    const lh=new DataView(new ArrayBuffer(30));
+    lh.setUint32(0,0x04034b50,true);lh.setUint16(4,20,true);lh.setUint16(6,0x0800,true);lh.setUint16(8,0,true);
+    lh.setUint16(10,time,true);lh.setUint16(12,date,true);lh.setUint32(14,crc,true);
+    lh.setUint32(18,data.length,true);lh.setUint32(22,data.length,true);lh.setUint16(26,nm.length,true);lh.setUint16(28,0,true);
+    parts.push(lh.buffer,nm,data);
+    const ch=new DataView(new ArrayBuffer(46));
+    ch.setUint32(0,0x02014b50,true);ch.setUint16(4,20,true);ch.setUint16(6,20,true);ch.setUint16(8,0x0800,true);ch.setUint16(10,0,true);
+    ch.setUint16(12,time,true);ch.setUint16(14,date,true);ch.setUint32(16,crc,true);
+    ch.setUint32(20,data.length,true);ch.setUint32(24,data.length,true);ch.setUint16(28,nm.length,true);
+    ch.setUint32(42,offset,true);
+    central.push(ch.buffer,nm);
+    offset+=30+nm.length+data.length;
+  }
+  const csize=central.reduce((a,b)=>a+(b.byteLength??b.length),0);
+  const end=new DataView(new ArrayBuffer(22));
+  end.setUint32(0,0x06054b50,true);end.setUint16(8,files.length,true);end.setUint16(10,files.length,true);
+  end.setUint32(12,csize,true);end.setUint32(16,offset,true);
+  return new Blob([...parts,...central,end.buffer],{type:'application/zip'});
+}
+$('zip').onclick=async()=>{
+  const sel=frames.filter(f=>f.on);if(!sel.length)return;
+  $('zip').disabled=true;$('zip').textContent='ZIP maken…';
+  const blob=await makeZip(sel);
+  const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=name+'_screenshots.zip';
+  document.body.appendChild(a);a.click();a.remove();
+  setTimeout(()=>URL.revokeObjectURL(a.href),10000);
+  $('zip').textContent='⬇ Download ZIP';$('zip').disabled=false;
+};
+</script>
+</body>
+</html>

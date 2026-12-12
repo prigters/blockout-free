@@ -15,24 +15,29 @@ h1{font-size:18px;margin:0}
 .lvl{font-weight:700;background:#2c3263;padding:6px 14px;border-radius:20px;min-width:92px;text-align:center}
 .arrow{padding:6px 12px}
 #info{font-size:14px;opacity:.8;height:20px}
+#info.low{color:#f87171;opacity:1;font-weight:700}
+#tag{font-size:12px;font-weight:700;color:#fca5a5;height:16px;letter-spacing:.04em;text-transform:uppercase}
 #stage{flex:1;display:flex;align-items:center;justify-content:center;width:100%}
-#board{position:relative;box-sizing:content-box;border:8px solid #3a4080;border-radius:12px;background-color:#252a52;touch-action:none}
-.cell{position:absolute;border:1px solid rgba(255,255,255,.05)}
+#board{position:relative;box-sizing:content-box;border:8px solid #3a4080;border-radius:12px;background-color:#1f2347;touch-action:none}
+.cell{position:absolute;background:#252a52;border:1px solid rgba(255,255,255,.05)}
+.wall{position:absolute;background:#3a4080;border-radius:6px;box-shadow:inset 0 -4px 0 rgba(0,0,0,.2),inset 0 3px 0 rgba(255,255,255,.12);pointer-events:none}
 .gate{position:absolute;border-radius:4px}
-.blk{position:absolute;border-radius:10px;cursor:grab;touch-action:none;transition:left .18s ease-out,top .18s ease-out,opacity .22s,transform .22s;box-shadow:inset 0 -6px 0 rgba(0,0,0,.22),inset 0 4px 0 rgba(255,255,255,.3);display:flex;align-items:center;justify-content:center;font-size:26px;font-weight:800;color:rgba(0,0,0,.55)}
-.blk.out{opacity:0;pointer-events:none;transform:scale(.7)}
+.blk{position:absolute;pointer-events:none;transition:left .18s ease-out,top .18s ease-out,opacity .22s,transform .22s}
+.blk .c{position:absolute;border-radius:8px;cursor:grab;touch-action:none;pointer-events:auto;display:flex;align-items:center;justify-content:center;font-size:26px;font-weight:800;color:rgba(0,0,0,.55);
+  background-image:radial-gradient(circle at 50% 50%,rgba(255,255,255,.3) 0 26%,rgba(0,0,0,.12) 27% 31%,transparent 33%);background-size:var(--cs) var(--cs);background-position:-3px -3px}
+.blk.out{opacity:0;transform:scale(.7)}
+.blk.out .c{pointer-events:none}
 .blk.hint{animation:pulse .7s infinite alternate}
-@keyframes pulse{to{filter:brightness(1.5);transform:scale(1.04)}}
+@keyframes pulse{to{filter:brightness(1.5)}}
 footer{display:flex;gap:10px;padding:14px 16px 26px}
 button{font:inherit;font-weight:700;color:#fff;background:#4c56b8;border:0;border-radius:12px;padding:12px 18px;cursor:pointer}
 button:active{transform:scale(.96)}
 button:disabled{opacity:.4}
-#win{position:fixed;inset:0;background:rgba(10,12,30,.85);display:none;flex-direction:column;align-items:center;justify-content:center;gap:16px;text-align:center}
+#win,#lose{position:fixed;inset:0;background:rgba(10,12,30,.85);display:none;flex-direction:column;align-items:center;justify-content:center;gap:16px;text-align:center}
+#lose{background:rgba(30,10,14,.85)}
 #win.show,#lose.show{display:flex}
-#lose{position:fixed;inset:0;background:rgba(30,10,14,.85);display:none;flex-direction:column;align-items:center;justify-content:center;gap:16px;text-align:center}
-#lose h2{font-size:30px;margin:0}
-#info.low{color:#f87171;opacity:1;font-weight:700}
 #win h2{font-size:34px;margin:0}
+#lose h2{font-size:30px;margin:0}
 </style>
 </head>
 <body>
@@ -40,6 +45,7 @@ button:disabled{opacity:.4}
 <h1>🧩 Slide Out</h1>
 <div class="nav"><button class="arrow" id="prev">‹</button><div class="lvl" id="lvl">Level 1</div><button class="arrow" id="nextL">›</button></div>
 </header>
+<div id="tag"></div>
 <div id="info"></div>
 <div id="stage"><div id="board"></div></div>
 <footer>
@@ -60,44 +66,97 @@ const ARROWS=['↑','→','↓','←'];
 let seed=1;
 function rng(){seed|=0;seed=seed+0x6D2B79F5|0;let t=Math.imul(seed^seed>>>15,1|seed);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296}
 const ri=n=>Math.floor(rng()*n);
+const pick=a=>a[ri(a.length)];
+
+/* ---------- vormen ---------- */
+function norm(cells){
+  const mx=Math.min(...cells.map(c=>c[0])),my=Math.min(...cells.map(c=>c[1]));
+  return cells.map(c=>[c[0]-mx,c[1]-my]).sort((a,b)=>a[1]-b[1]||a[0]-b[0]);
+}
+function rots(cells){
+  const out=[],seen=new Set();
+  let c=cells;
+  for(let r=0;r<4;r++){
+    c=norm(c.map(([x,y])=>[-y,x]));
+    const k=JSON.stringify(c);
+    if(!seen.has(k)){seen.add(k);out.push(c)}
+  }
+  return out;
+}
+const SHAPES={
+  rect:[[[0,0]],[[0,0],[1,0]],[[0,0],[0,1]],[[0,0],[1,0],[2,0]],[[0,0],[0,1],[0,2]],[[0,0],[1,0],[0,1],[1,1]]],
+  corner:rots([[0,0],[0,1],[1,1]]),
+  big:[].concat(
+    rots([[0,0],[0,1],[0,2],[1,2]]),        // L
+    rots([[0,0],[1,0],[2,0],[1,1]]),        // T
+    rots([[0,0],[1,0],[1,1],[2,1]])         // Z/S
+  ),
+  plus:[norm([[1,0],[0,1],[1,1],[2,1],[1,2]])]
+};
 
 /* ---------- logica ---------- */
-// rechthoek A (ax,ay,aw,ah) en B (bx,by,bw,bh) overlappen?
-function overlap(ax,ay,aw,ah,bx,by,bw,bh){return ax<bx+bw&&ax+aw>bx&&ay<by+bh&&ay+ah>by}
-// level = {W,H,blocks:[{w,h,c}],gates:[{c,side,p,len}]}, state = [{x,y,out}]
-function slide(L,st,i,d){
-  const b=L.blocks[i],[dx,dy]=DIRS[d];
+// L = {W,H,walls:Uint8Array,blocks:[{cells,w,h,c}],gates:[{c,side,p,len}]}, state = [{x,y,out}]
+function stamp(L,st){
+  const occ=L.walls.slice();
+  for(let j=0;j<st.length;j++){
+    if(st[j].out)continue;
+    for(const [cx,cy] of L.blocks[j].cells)occ[(st[j].y+cy)*L.W+st[j].x+cx]=j+1;
+  }
+  return occ;
+}
+function slideOcc(L,st,i,d,occ){
+  const b=L.blocks[i],cells=b.cells,[dx,dy]=DIRS[d],W=L.W,H=L.H;
   let x=st[i].x,y=st[i].y,steps=0;
+  const stop=()=>steps?{x,y,out:false,steps}:null;
   for(;;){
     const nx=x+dx,ny=y+dy;
-    if(nx<0||ny<0||nx+b.w>L.W||ny+b.h>L.H){
-      const lo=d%2===0?x:y,hi=lo+(d%2===0?b.w:b.h);
-      const g=L.gates.some(g=>g.c===b.c&&g.side===d&&lo>=g.p&&hi<=g.p+g.len);
-      return g?{x,y,out:true,steps:steps+1}:(steps?{x,y,out:false,steps}:null);
+    let out=false;
+    for(const [cx,cy] of cells){
+      const X=nx+cx,Y=ny+cy;
+      if(X<0||Y<0||X>=W||Y>=H){out=true;continue}
+      const o=occ[Y*W+X];
+      if(o&&o!==i+1)return stop();
     }
-    let hit=false;
-    for(let j=0;j<st.length;j++){
-      if(j===i||st[j].out)continue;
-      const o=L.blocks[j];
-      if(nx<st[j].x+o.w&&nx+b.w>st[j].x&&ny<st[j].y+o.h&&ny+b.h>st[j].y){hit=true;break}
+    if(out){
+      // alle cellen moeten binnen één poort van deze kleur en kant passen
+      const ok=L.gates.some(g=>g.c===b.c&&g.side===d&&cells.every(([cx,cy])=>{
+        const c=d%2===0?nx+cx:ny+cy;return c>=g.p&&c<g.p+g.len}));
+      if(!ok)return stop();
+      // rest van het blok moet er ook ongehinderd uit kunnen
+      let ex=nx,ey=ny;
+      for(;;){
+        let all=true;
+        for(const [cx,cy] of cells){
+          const X=ex+cx,Y=ey+cy;
+          if(X<0||Y<0||X>=W||Y>=H)continue;
+          all=false;
+          const o=occ[Y*W+X];
+          if(o&&o!==i+1)return stop();
+        }
+        if(all)return{x,y,out:true,steps:steps+1};
+        ex+=dx;ey+=dy;
+      }
     }
-    if(hit)return steps?{x,y,out:false,steps}:null;
     x=nx;y=ny;steps++;
   }
 }
+const slide=(L,st,i,d)=>slideOcc(L,st,i,d,stamp(L,st));
 const key=st=>st.map(b=>b.out?'o':String.fromCharCode(48+b.y*10+b.x)).join('');
-function solve(L,start,cap){
-  const k0=key(start);
+
+function solve(L,start,cap,ms){
   if(start.every(b=>b.out))return[];
+  const t0=performance.now();
+  const k0=key(start);
   const prev=new Map([[k0,null]]);
   let q=[{st:start,k:k0}];
   while(q.length){
     const nq=[];
     for(const {st,k} of q){
+      const occ=stamp(L,st);
       for(let i=0;i<st.length;i++){
         if(st[i].out)continue;
         for(let d=0;d<4;d++){
-          const r=slide(L,st,i,d);
+          const r=slideOcc(L,st,i,d,occ);
           if(!r)continue;
           const ns=st.slice();ns[i]={x:r.x,y:r.y,out:r.out};
           const nk=key(ns);
@@ -108,7 +167,7 @@ function solve(L,start,cap){
             while(prev.get(c)){const p=prev.get(c);path.push([p.i,p.d]);c=p.k}
             return path.reverse();
           }
-          if(prev.size>cap)return null;
+          if(prev.size>cap||performance.now()-t0>ms)return null;
           nq.push({st:ns,k:nk});
         }
       }
@@ -117,24 +176,23 @@ function solve(L,start,cap){
   }
   return null;
 }
-
-
-function solveBest(L,start,cap){
-  const n=start.length,k0=key(start);
-  const prev=new Map([[k0,null]]);
-  const buckets=Array.from({length:n+1},()=>[]);
+function solveBest(L,start,cap,ms){
+  const n=start.length,t0=performance.now(),k0=key(start);
   const rem=st=>st.reduce((a,b)=>a+(b.out?0:1),0);
   if(!rem(start))return[];
-  buckets[rem(start)].push({st:start,k:k0});
+  const prev=new Map([[k0,null]]);
+  const buckets=Array.from({length:n+1},()=>[]);
   const heads=new Array(n+1).fill(0);
-  while(true){
+  buckets[rem(start)].push({st:start,k:k0});
+  for(;;){
     let r=0;while(r<=n&&heads[r]>=buckets[r].length)r++;
     if(r>n)return null;
     const {st,k}=buckets[r][heads[r]++];
+    const occ=stamp(L,st);
     for(let i=0;i<st.length;i++){
       if(st[i].out)continue;
       for(let d=0;d<4;d++){
-        const m=slide(L,st,i,d);
+        const m=slideOcc(L,st,i,d,occ);
         if(!m)continue;
         const ns=st.slice();ns[i]={x:m.x,y:m.y,out:m.out};
         const nk=key(ns);
@@ -146,59 +204,132 @@ function solveBest(L,start,cap){
           while(prev.get(c)){const p=prev.get(c);path.push([p.i,p.d]);c=p.k}
           return path.reverse();
         }
-        if(prev.size>cap)return null;
+        if(prev.size>cap||performance.now()-t0>ms)return null;
         buckets[nr].push({st:ns,k:nk});
       }
     }
   }
 }
-const solveAny=(L,st)=>solve(L,st,6000)||solveBest(L,st,60000);
+const solveAny=(L,st,ms=250)=>solve(L,st,6000,ms*.4)||solveBest(L,st,80000,ms);
 
+/* ---------- levelontwerp ---------- */
+function params(l){
+  if(l<=10){const S=Math.min(4+Math.floor(l/5),7);return{W:S,H:S,n:Math.min(2+Math.ceil(l/2),7),tier:0,tmpl:'rect',multi:false,budget:600}}
+  if(l<=24){const S=Math.min(5+Math.floor((l-11)/6),7);return{W:S,H:S,n:Math.min(5+Math.floor((l-11)/4),8),tier:1,tmpl:l<16?'rect':null,multi:false,budget:900}}
+  if(l<=44){const dims=[[6,6],[5,7],[7,6],[6,7],[7,7]];const [W,H]=dims[(l*7)%dims.length];
+    return{W,H,n:Math.min(7+Math.floor((l-25)/7),9),tier:2,tmpl:null,multi:true,budget:900}}
+  const dims=[[7,7],[6,8],[8,7],[7,8],[8,8],[5,8]];const [W,H]=dims[(l*5)%dims.length];
+  return{W,H,n:Math.min(9+Math.floor((l-45)/8),12),tier:3,tmpl:null,multi:true,budget:1300,hard:true}
+}
+function makeWalls(tmpl,W,H,hard){
+  const w=new Uint8Array(W*H);
+  const set=(x,y)=>{if(x>=0&&y>=0&&x<W&&y<H)w[y*W+x]=255};
+  if(tmpl==='stair'){
+    const k=2+ri(2),c=ri(4);
+    for(let y=0;y<H;y++)for(let x=0;x<W;x++){
+      const dx=c%2?W-1-x:x,dy=c>1?H-1-y:y;
+      if(dx+dy<k)set(x,y);
+    }
+  }else if(tmpl==='notch'){
+    const nw=1+ri(2),nh=1+ri(2),side=ri(4);
+    const span=side%2?H:W,c=1+ri(Math.max(1,span-nw-1));
+    for(let a=0;a<nw;a++)for(let b=0;b<nh;b++){
+      if(side===0)set(c+a,b);if(side===2)set(c+a,H-1-b);
+      if(side===3)set(b,c+a);if(side===1)set(W-1-b,c+a);
+    }
+  }else if(tmpl==='bars'){
+    const m=(hard?2:1)+ri(2);
+    for(let t=0;t<m;t++){
+      const len=1+ri(2),hor=ri(2)===0;
+      const x=1+ri(Math.max(1,W-2-(hor?len-1:0))),y=1+ri(Math.max(1,H-2-(hor?0:len-1)));
+      for(let a=0;a<len;a++)set(x+(hor?a:0),y+(hor?0:a));
+    }
+  }
+  return w;
+}
+function shapePool(tier){
+  const p=SHAPES.rect.slice();
+  if(tier>=1)p.push(...SHAPES.corner,...SHAPES.corner);
+  if(tier>=2)p.push(...SHAPES.big,...SHAPES.big);
+  return p;
+}
+function bbox(cells){return{w:Math.max(...cells.map(c=>c[0]))+1,h:Math.max(...cells.map(c=>c[1]))+1}}
+
+let lastFail='';
 function tryGen(l){
-  const n=Math.min(2+Math.ceil(l/2),9);
-  const S=Math.min(4+Math.floor(l/5),7);
-  const L={W:S,H:S,blocks:[],gates:[]};
-  const sizes=[[1,1],[1,2],[2,1],[1,2],[2,1],[2,2],[1,3],[3,1]].filter(s=>s[0]<=S-1&&s[1]<=S-1);
-  const st=[];
-  const colors=COLORS.slice().sort(()=>rng()-.5);
+  const P=params(l);
+  const {W,H,n,tier}=P;
+  const tmpl=P.tmpl||pick(['rect','stair','notch','bars','bars','stair']);
+  const L={W,H,walls:makeWalls(tmpl,W,H,P.hard),blocks:[],gates:[],tmpl};
+  const open=[...L.walls].filter(v=>!v).length;
+  const pool=shapePool(tier);
+  const nColors=P.multi?Math.max(3,Math.ceil(n*0.65)):n;
+  const colors=COLORS.slice().sort(()=>rng()-.5).slice(0,Math.min(nColors,COLORS.length));
+  const occ=L.walls.slice(),st=[];
+  let area=0,plus=0;
   for(let i=0;i<n;i++){
     let placed=false;
-    for(let t=0;t<40&&!placed;t++){
-      const [w,h]=sizes[ri(sizes.length)];
-      const x=ri(S-w+1),y=ri(S-h+1);
-      if(st.some((o,j)=>overlap(x,y,w,h,o.x,o.y,L.blocks[j].w,L.blocks[j].h)))continue;
-      L.blocks.push({w,h,c:colors[i]});st.push({x,y,out:false});placed=true;
+    // gemiddeld budget per resterend blok; zo blijft er ruimte voor de rest
+    const allow=Math.max(1,Math.floor((open*0.5-area)/(n-i))+1);
+    const cand=pool.filter(c=>c.length<=allow);
+    for(let t=0;t<60&&!placed;t++){
+      const cells=pick(cand);
+      if(cells.length===5&&plus>=1)continue;
+      const {w,h}=bbox(cells);
+      if(w>W-1&&h>H-1)continue;
+      const x=ri(W-w+1),y=ri(H-h+1);
+      if(cells.some(([cx,cy])=>occ[(y+cy)*W+x+cx]))continue;
+      // laat ruimte over voor de nog te plaatsen blokken (min. 1 cel elk)
+      if(area+cells.length+(n-i-1)>open*0.5)continue;
+      cells.forEach(([cx,cy])=>occ[(y+cy)*W+x+cx]=i+1);
+      if(cells.length===5)plus++;
+      area+=cells.length;
+      L.blocks.push({cells,w,h,c:colors[i%colors.length]});
+      st.push({x,y,out:false});placed=true;
     }
-    if(!placed)return null;
+    if(!placed)break;
   }
-  for(const b of L.blocks){
+  if(L.blocks.length<Math.max(2,n-1)){lastFail='blokken';return null}
+  // één poort per kleur, breed genoeg voor al haar blokken
+  const used=[...new Set(L.blocks.map(b=>b.c))];
+  for(const c of used){
+    const bs=L.blocks.filter(b=>b.c===c);
     let ok=false;
-    for(let t=0;t<30&&!ok;t++){
-      const side=ri(4),len=side%2===0?b.w:b.h;
-      const p=ri(S-len+1);
+    for(let t=0;t<40&&!ok;t++){
+      const side=ri(4),vert=side%2===1;
+      const len=Math.max(...bs.map(b=>vert?b.h:b.w));
+      const dim=vert?H:W;
+      if(len>dim)continue;
+      const p=ri(dim-len+1);
       if(L.gates.some(g=>g.side===side&&p<g.p+g.len&&p+len>g.p))continue;
-      L.gates.push({c:b.c,side,p,len});ok=true;
+      let free=true;
+      for(let k=p;k<p+len;k++){
+        const x=side===3?0:side===1?W-1:k,y=side===0?0:side===2?H-1:k;
+        if(L.walls[y*W+x])free=false;
+      }
+      if(!free)continue;
+      L.gates.push({c,side,p,len});ok=true;
     }
-    if(!ok)return null;
+    if(!ok){lastFail='poort';return null}
   }
-  return {L,st};
+  return{L,st};
 }
 function gen(l){
   seed=l*7919+13;
-  const n0=Math.min(2+Math.ceil(l/2),9);const target=n0+Math.min(Math.floor(l/3),12);
+  const P=params(l);
+  const target=P.n+Math.min(Math.floor(l/3),P.hard?22:14)+(P.hard?4:0);
   let best=null;const t0=performance.now();
-  for(let a=0;a<40;a++){
-    if(best&&performance.now()-t0>700)break;
+  for(let a=0;a<80;a++){
+    if(best&&performance.now()-t0>P.budget)break;
     const g=tryGen(l);
     if(!g)continue;
-    const sol=solveAny(g.L,g.st);
-    if(!sol)continue;
-    // meteen oplosbaar in 1 zet per blok is saai: kies de moeilijkste
+    const sol=solveAny(g.L,g.st,P.hard?400:250);
+    if(!sol||sol.length<Math.min(g.st.length,P.n))continue;
     if(!best||Math.abs(sol.length-target)<Math.abs(best.par-target))best={L:g.L,st:g.st,par:sol.length};
     if(sol.length>=target&&sol.length<=target+2)break;
   }
-  if(!best){ // vangnet: triviaal level
-    const L={W:4,H:4,blocks:[{w:1,h:1,c:COLORS[0]}],gates:[{c:COLORS[0],side:1,p:0,len:1}]};
+  if(!best){
+    const L={W:4,H:4,walls:new Uint8Array(16),tmpl:'rect',blocks:[{cells:[[0,0]],w:1,h:1,c:COLORS[0]}],gates:[{c:COLORS[0],side:1,p:0,len:1}]};
     best={L,st:[{x:0,y:0,out:false}],par:1};
   }
   return best;
@@ -211,21 +342,25 @@ const $=id=>document.getElementById(id);
 const board=$('board');
 
 function sizeCell(){
-  const avail=Math.min(innerWidth-48,innerHeight-230,560);
-  cell=Math.max(36,Math.min(80,Math.floor(avail/L.W)));
+  const avail=Math.min(innerWidth-48,innerHeight-250,600);
+  cell=Math.max(30,Math.min(80,Math.floor(avail/Math.max(L.W,L.H*0.82))));
+  // hoge borden: laat de hoogte leidend zijn
+  const byH=Math.floor((innerHeight-250)/L.H);
+  cell=Math.max(28,Math.min(cell,byH,80));
 }
 function build(){
   sizeCell();
   board.innerHTML='';els=[];
   board.style.width=L.W*cell+'px';board.style.height=L.H*cell+'px';
-  board.style.backgroundImage='none';
+  board.style.setProperty('--cs',cell+'px');
   for(let y=0;y<L.H;y++)for(let x=0;x<L.W;x++){
-    const c=document.createElement('div');c.className='cell';
+    const c=document.createElement('div');
+    c.className=L.walls[y*L.W+x]?'wall':'cell';
     c.style.cssText=`left:${x*cell}px;top:${y*cell}px;width:${cell}px;height:${cell}px`;
     board.appendChild(c);
   }
   for(const g of L.gates){
-    const e=document.createElement('div');e.className='gate';e.style.background=g.c;
+    const e=document.createElement('div');e.className='gate';
     const T=8,m=3,s=g.len*cell-2*m;
     if(g.side===0)e.style.cssText+=`left:${g.p*cell+m}px;top:${-T}px;width:${s}px;height:${T}px`;
     if(g.side===2)e.style.cssText+=`left:${g.p*cell+m}px;top:${L.H*cell}px;width:${s}px;height:${T}px`;
@@ -235,19 +370,29 @@ function build(){
     board.appendChild(e);
   }
   L.blocks.forEach((b,i)=>{
-    const e=document.createElement('div');e.className='blk';
-    e.style.background=b.c;e.style.width=b.w*cell-6+'px';e.style.height=b.h*cell-6+'px';
-    e.dataset.i=i;board.appendChild(e);els.push(e);
+    const e=document.createElement('div');e.className='blk';e.dataset.i=i;
+    e.style.width=b.w*cell+'px';e.style.height=b.h*cell+'px';
+    const has=(x,y)=>b.cells.some(c=>c[0]===x&&c[1]===y);
+    b.cells.forEach(([cx,cy],k)=>{
+      const c=document.createElement('div');c.className='c';
+      c.style.background=b.c;
+      c.style.left=cx*cell+3+'px';c.style.top=cy*cell+3+'px';
+      c.style.width=cell-6+(has(cx+1,cy)?6:0)+'px';
+      c.style.height=cell-6+(has(cx,cy+1)?6:0)+'px';
+      c.style.backgroundColor=b.c;
+      if(k===0)c.dataset.first='1';
+      e.appendChild(c);
+    });
+    board.appendChild(e);els.push(e);
   });
 }
-function paint(exitDir){
+function paint(){
   state.forEach((s,i)=>{
-    const e=els[i],b=L.blocks[i];
+    const e=els[i];
     let x=s.x,y=s.y;
     if(s.out&&s.d!==undefined){x+=DIRS[s.d][0]*.8;y+=DIRS[s.d][1]*.8}
-    e.style.left=x*cell+3+'px';e.style.top=y*cell+3+'px';
+    e.style.left=x*cell+'px';e.style.top=y*cell+'px';
     e.classList.toggle('out',s.out);
-    e.textContent='';
   });
   clearHint();
   $('undo').disabled=!hist.length||moves>=maxMoves;
@@ -258,12 +403,12 @@ function paint(exitDir){
 function load(l){
   level=Math.max(1,l);localStorage.setItem('so-level',level);
   $('lvl').textContent='Level '+level;
+  $('tag').textContent=level>=45?'Moeilijk level':'';
   $('win').classList.remove('show');$('lose').classList.remove('show');
   $('info').textContent='Bezig met laden…';
   setTimeout(()=>{
     const g=gen(level);
     L=g.L;start=g.st;par=g.par;
-    // limiet: richtlijn plus speling (de richtlijn is een echte oplossing, dus altijd haalbaar)
     maxMoves=par+Math.max(3,Math.ceil(par*0.5));
     reset();
   },20);
@@ -290,13 +435,13 @@ function win(){
   const next=level+1;
   if((+localStorage.getItem('so-max')||1)<next)localStorage.setItem('so-max',next);
 }
-function clearHint(){if(hintEl){hintEl.classList.remove('hint');hintEl.textContent='';hintEl=null}}
+function clearHint(){if(hintEl){hintEl.classList.remove('hint');const f=hintEl.querySelector('.c');if(f)f.textContent='';hintEl=null}}
 function hint(){
   clearHint();
-  const sol=solveAny(L,state);
+  const sol=solveAny(L,state,1500);
   if(!sol||!sol.length)return;
   const [i,d]=sol[0];
-  hintEl=els[i];hintEl.classList.add('hint');hintEl.textContent=ARROWS[d];
+  hintEl=els[i];hintEl.classList.add('hint');hintEl.firstChild.textContent=ARROWS[d];
 }
 
 /* slepen */
@@ -322,6 +467,7 @@ addEventListener('keydown',e=>{
   if(e.key==='z')$('undo').click();
 });
 
+// terug zet het bord terug, maar geeft de zet niet terug
 $('undo').onclick=()=>{if(hist.length&&moves<maxMoves){state=hist.pop();paint()}};
 $('retry').onclick=reset;
 $('restart').onclick=reset;

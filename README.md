@@ -9,7 +9,17 @@ Open `index.html` in een browser (desktop of mobiel).
 - Een blok verlaat het bord via de poort van zijn eigen kleur, mits het er helemaal in past.
 - Haal alle blokken van het bord. Terugzetten is onbeperkt en gratis.
 
+## Levels
+- 1–10: rechthoekige blokken, één per kleur
+- 11–24: puzzelstukken (hoekstukken), en vanaf 16 borden met muren, trappen en uitsparingen
+- 25–44: grotere stukken (L, T, Z), rechthoekige borden, meerdere blokken per kleur
+- 45+: moeilijke levels met 9 tot 12 blokken, grotere borden en meer muren
+
 ## Functies
 - Eindeloos veel levels, oplosbaar gegarandeerd door een ingebouwde solver
+- Zettenlimiet per level
 - Hint-knop, Terug, Opnieuw, toetsenbord (klik blok + pijltjes, `z` = terug)
 - Voortgang wordt lokaal bewaard
+
+## Extra tool
+`frames.html`: zet een video om naar screenshots (elke X seconden, PNG of JPEG, eigen breedte) en download ze als ZIP. Draait helemaal in de browser; er wordt niets geüpload.
