@@ -16,12 +16,15 @@ h1{font-size:18px;margin:0}
 .arrow{padding:6px 12px}
 #info{font-size:14px;opacity:.8;height:20px}
 #info.low{color:#f87171;opacity:1;font-weight:700}
-#tag{font-size:12px;font-weight:700;color:#fca5a5;height:16px;letter-spacing:.04em;text-transform:uppercase}
+#tag{white-space:nowrap;font-size:12px;font-weight:700;color:#fca5a5;height:16px;letter-spacing:.04em;text-transform:uppercase}
 #stage{flex:1;display:flex;align-items:center;justify-content:center;width:100%}
 #board{position:relative;box-sizing:content-box;border:8px solid #3a4080;border-radius:12px;background-color:#1f2347;touch-action:none}
 .cell{position:absolute;background:#252a52;border:1px solid rgba(255,255,255,.05)}
 .wall{position:absolute;background:#3a4080;border-radius:6px;box-shadow:inset 0 -4px 0 rgba(0,0,0,.2),inset 0 3px 0 rgba(255,255,255,.12);pointer-events:none}
 .gate{position:absolute;border-radius:4px}
+.gate.locked{background-image:repeating-linear-gradient(45deg,rgba(255,255,255,.6) 0 4px,rgba(255,255,255,.1) 4px 8px)}
+.badge{position:absolute;width:26px;height:26px;border-radius:8px;background:#dff4ff;color:#12324a;font-weight:800;font-size:14px;display:flex;align-items:center;justify-content:center;box-shadow:0 0 0 2px #7dd3fc;pointer-events:none;transition:transform .2s}
+.badge.tick{transform:scale(1.25)}
 .blk{position:absolute;pointer-events:none;transition:left .18s ease-out,top .18s ease-out,opacity .22s,transform .22s}
 .blk .c{position:absolute;border-radius:8px;cursor:grab;touch-action:none;pointer-events:auto;display:flex;align-items:center;justify-content:center;font-size:26px;font-weight:800;color:rgba(0,0,0,.55);
   background-image:radial-gradient(circle at 50% 50%,rgba(255,255,255,.3) 0 26%,rgba(0,0,0,.12) 27% 31%,transparent 33%);background-size:var(--cs) var(--cs);background-position:-3px -3px}
@@ -98,8 +101,9 @@ const SHAPES={
 // L = {W,H,walls:Uint8Array,blocks:[{cells,w,h,c}],gates:[{c,side,p,len}]}, state = [{x,y,out}]
 function stamp(L,st){
   const occ=L.walls.slice();
+  occ.outs=0;
   for(let j=0;j<st.length;j++){
-    if(st[j].out)continue;
+    if(st[j].out){occ.outs++;continue}
     for(const [cx,cy] of L.blocks[j].cells)occ[(st[j].y+cy)*L.W+st[j].x+cx]=j+1;
   }
   return occ;
@@ -119,7 +123,7 @@ function slideOcc(L,st,i,d,occ){
     }
     if(out){
       // alle cellen moeten binnen één poort van deze kleur en kant passen
-      const ok=L.gates.some(g=>g.c===b.c&&g.side===d&&cells.every(([cx,cy])=>{
+      const ok=L.gates.some(g=>g.c===b.c&&g.side===d&&(g.lock||0)<=occ.outs&&cells.every(([cx,cy])=>{
         const c=d%2===0?nx+cx:ny+cy;return c>=g.p&&c<g.p+g.len}));
       if(!ok)return stop();
       // rest van het blok moet er ook ongehinderd uit kunnen
@@ -312,6 +316,11 @@ function tryGen(l){
     }
     if(!ok){lastFail='poort';return null}
   }
+  // ijspoorten: gaan pas open als genoeg blokken van het bord zijn
+  const nLock=l>=70?3:l>=45?2:l>=20?1:0;
+  const idx=L.gates.map((_,i)=>i).sort(()=>rng()-.5).slice(0,Math.min(nLock,L.gates.length));
+  const maxLock=Math.max(1,Math.min(L.blocks.length-1,Math.floor(L.blocks.length*0.6)));
+  for(const gi of idx)L.gates[gi].lock=1+ri(maxLock);
   return{L,st};
 }
 function gen(l){
@@ -337,7 +346,7 @@ function gen(l){
 
 /* ---------- UI ---------- */
 let level=+localStorage.getItem('so-level')||1;
-let L,state,start,par,maxMoves,hist,moves,els=[],cell,hintEl=null;
+let L,state,start,par,maxMoves,hist,moves,els=[],gateEls=[],cell,hintEl=null;
 const $=id=>document.getElementById(id);
 const board=$('board');
 
@@ -350,7 +359,7 @@ function sizeCell(){
 }
 function build(){
   sizeCell();
-  board.innerHTML='';els=[];
+  board.innerHTML='';els=[];gateEls=[];
   board.style.width=L.W*cell+'px';board.style.height=L.H*cell+'px';
   board.style.setProperty('--cs',cell+'px');
   for(let y=0;y<L.H;y++)for(let x=0;x<L.W;x++){
@@ -366,8 +375,19 @@ function build(){
     if(g.side===2)e.style.cssText+=`left:${g.p*cell+m}px;top:${L.H*cell}px;width:${s}px;height:${T}px`;
     if(g.side===3)e.style.cssText+=`top:${g.p*cell+m}px;left:${-T}px;height:${s}px;width:${T}px`;
     if(g.side===1)e.style.cssText+=`top:${g.p*cell+m}px;left:${L.W*cell}px;height:${s}px;width:${T}px`;
-    e.style.background=g.c;
+    e.style.backgroundColor=g.c;
     board.appendChild(e);
+    let badge=null;
+    if(g.lock){
+      badge=document.createElement('div');badge.className='badge';
+      const mid=(g.p+g.len/2)*cell,off=T/2+13;
+      if(g.side===0)badge.style.cssText=`left:${mid-13}px;top:${-off}px`;
+      if(g.side===2)badge.style.cssText=`left:${mid-13}px;top:${L.H*cell+T/2-13}px`;
+      if(g.side===3)badge.style.cssText=`top:${mid-13}px;left:${-off}px`;
+      if(g.side===1)badge.style.cssText=`top:${mid-13}px;left:${L.W*cell+T/2-13}px`;
+      board.appendChild(badge);
+    }
+    gateEls.push({e,badge,lock:g.lock||0,shown:null});
   }
   L.blocks.forEach((b,i)=>{
     const e=document.createElement('div');e.className='blk';e.dataset.i=i;
@@ -394,6 +414,16 @@ function paint(){
     e.style.left=x*cell+'px';e.style.top=y*cell+'px';
     e.classList.toggle('out',s.out);
   });
+  const outs=state.filter(s=>s.out).length;
+  L.gates.forEach((g,i)=>{
+    const ge=gateEls[i];if(!g.lock)return;
+    const left=Math.max(0,g.lock-outs);
+    ge.e.classList.toggle('locked',left>0);
+    ge.badge.style.display=left>0?'flex':'none';
+    ge.badge.textContent=left;
+    if(ge.shown!==null&&ge.shown!==left&&left>0){ge.badge.classList.add('tick');setTimeout(()=>ge.badge.classList.remove('tick'),200)}
+    ge.shown=left;
+  });
   clearHint();
   $('undo').disabled=!hist.length||moves>=maxMoves;
   const left=maxMoves-moves;
@@ -403,12 +433,13 @@ function paint(){
 function load(l){
   level=Math.max(1,l);localStorage.setItem('so-level',level);
   $('lvl').textContent='Level '+level;
-  $('tag').textContent=level>=45?'Moeilijk level':'';
+  
   $('win').classList.remove('show');$('lose').classList.remove('show');
   $('info').textContent='Bezig met laden…';
   setTimeout(()=>{
     const g=gen(level);
     L=g.L;start=g.st;par=g.par;
+    $('tag').textContent=[level>=45?'Moeilijk level':'',L.gates.some(x=>x.lock)?'IJspoort: opent bij 0':''].filter(Boolean).join(' · ');
     maxMoves=par+Math.max(3,Math.ceil(par*0.5));
     reset();
   },20);
