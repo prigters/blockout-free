@@ -22,7 +22,7 @@ Open `index.html` in een browser (desktop of mobiel).
 - Eindeloos veel levels, oplosbaar gegarandeerd door een ingebouwde solver
 - Zettenlimiet per level
 - Hint-knop, Terug, Opnieuw, toetsenbord (klik blok + pijltjes, `z` = terug)
-- Voortgang wordt lokaal bewaard
+- Voortgang wordt lokaal bewaard; met de knop "Voortgang wissen" onderaan (met bevestiging) begin je weer bij level 1
 
 ## Extra tool
 `frames.html`: zet een video om naar screenshots (elke X seconden, PNG of JPEG, eigen breedte) en download ze als ZIP. Draait helemaal in de browser; er wordt niets geüpload.
