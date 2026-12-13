@@ -27,10 +27,11 @@ h1{font-size:18px;margin:0}
 .badge{position:absolute;width:26px;height:26px;border-radius:8px;background:#dff4ff;color:#12324a;font-weight:800;font-size:14px;display:flex;align-items:center;justify-content:center;box-shadow:0 0 0 2px #7dd3fc;pointer-events:none;transition:transform .2s}
 .badge.tick{transform:scale(1.25)}
 .blk{position:absolute;pointer-events:none;transition:left .18s ease-out,top .18s ease-out,opacity .22s,transform .22s}
-.blk .c{position:absolute;border-radius:8px;cursor:grab;touch-action:none;pointer-events:auto;display:flex;align-items:center;justify-content:center;font-size:26px;font-weight:800;color:rgba(0,0,0,.55);
-  background-image:radial-gradient(circle at 50% 50%,rgba(255,255,255,.3) 0 26%,rgba(0,0,0,.12) 27% 31%,transparent 33%);background-size:var(--cs) var(--cs);background-position:-3px -3px}
+.blk svg{position:absolute;left:0;top:0;overflow:visible;touch-action:none}
+.blk path.shape{cursor:grab;pointer-events:auto}
+.blk .lbl{font-weight:800;fill:rgba(0,0,0,.6);pointer-events:none}
 .blk.out{opacity:0;transform:scale(.7)}
-.blk.out .c{pointer-events:none}
+.blk.out path.shape{pointer-events:none}
 .blk.hint{animation:pulse .7s infinite alternate}
 @keyframes pulse{to{filter:brightness(1.5)}}
 footer{display:flex;gap:10px;padding:14px 16px 6px}
@@ -291,6 +292,42 @@ function shapePool(tier){
   if(tier>=2)p.push(...SHAPES.big,...SHAPES.big);
   return p;
 }
+// Tekent een stuk als één vloeiende vorm: buitenrand van alle vakjes, naar binnen verschoven (m) en
+// met afgeronde buiten- én binnenhoeken (r), zodat ook het hoekje van een L netjes loopt.
+function piecePath(cells,cell,m,r){
+  const has=(x,y)=>cells.some(c=>c[0]===x&&c[1]===y);
+  const next=new Map(),k=(x,y)=>x+','+y;
+  for(const [x,y] of cells){
+    if(!has(x,y-1))next.set(k(x,y),[x+1,y]);        // boven: links -> rechts
+    if(!has(x+1,y))next.set(k(x+1,y),[x+1,y+1]);    // rechts: boven -> onder
+    if(!has(x,y+1))next.set(k(x+1,y+1),[x,y+1]);    // onder: rechts -> links
+    if(!has(x-1,y))next.set(k(x,y+1),[x,y]);        // links: onder -> boven
+  }
+  const first=next.keys().next().value.split(',').map(Number);
+  let pts=[first],cur=next.get(k(...first));
+  while(cur&&k(...cur)!==k(...first)){pts.push(cur);cur=next.get(k(...cur))}
+  // rechte stukken (zelfde richting) samenvoegen
+  const dir=(a,b)=>[Math.sign(b[0]-a[0]),Math.sign(b[1]-a[1])];
+  pts=pts.filter((p,i)=>{
+    const a=pts[(i+pts.length-1)%pts.length],b=pts[(i+1)%pts.length];
+    const d1=dir(a,p),d2=dir(p,b);return d1[0]!==d2[0]||d1[1]!==d2[1];
+  });
+  let d='';
+  pts.forEach((p,i)=>{
+    const a=pts[(i+pts.length-1)%pts.length],b=pts[(i+1)%pts.length];
+    const d1=dir(a,p),d2=dir(p,b);
+    const n1=[-d1[1],d1[0]],n2=[-d2[1],d2[0]];
+    const vx=p[0]*cell+m*(n1[0]+n2[0]),vy=p[1]*cell+m*(n1[1]+n2[1]);
+    const ax=vx-d1[0]*r,ay=vy-d1[1]*r,bx=vx+d2[0]*r,by=vy+d2[1]*r;
+    d+=(i?'L':'M')+ax+' '+ay+'Q'+vx+' '+vy+' '+bx+' '+by;
+  });
+  return d+'Z';
+}
+function shade(hex,f){
+  const n=parseInt(hex.slice(1),16);
+  const c=[n>>16,(n>>8)&255,n&255].map(v=>Math.round(v*f));
+  return '#'+c.map(v=>v.toString(16).padStart(2,'0')).join('');
+}
 function bbox(cells){return{w:Math.max(...cells.map(c=>c[0]))+1,h:Math.max(...cells.map(c=>c[1]))+1}}
 
 let lastFail='';
@@ -477,17 +514,30 @@ function build(){
   L.blocks.forEach((b,i)=>{
     const e=document.createElement('div');e.className='blk';e.dataset.i=i;
     e.style.width=b.w*cell+'px';e.style.height=b.h*cell+'px';
-    const has=(x,y)=>b.cells.some(c=>c[0]===x&&c[1]===y);
+    const NS='http://www.w3.org/2000/svg';
+    const svg=document.createElementNS(NS,'svg');
+    svg.setAttribute('width',b.w*cell);svg.setAttribute('height',b.h*cell);
+    const m=3,r=Math.min(10,(cell-2*m)/2);
+    const path=document.createElementNS(NS,'path');path.setAttribute('class','shape');
+    path.setAttribute('d',piecePath(b.cells,cell,m,r));
+    path.setAttribute('fill',b.c);path.setAttribute('stroke',shade(b.c,.5));
+    path.setAttribute('stroke-width','2.5');path.setAttribute('stroke-linejoin','round');
+    svg.appendChild(path);
     b.cells.forEach(([cx,cy],k)=>{
-      const c=document.createElement('div');c.className='c';
-      c.style.background=b.c;
-      c.style.left=cx*cell+3+'px';c.style.top=cy*cell+3+'px';
-      c.style.width=cell-6+(has(cx+1,cy)?6:0)+'px';
-      c.style.height=cell-6+(has(cx,cy+1)?6:0)+'px';
-      c.style.backgroundColor=b.c;
-      if(k===0)c.dataset.first='1';
-      e.appendChild(c);
+      const x=(cx+.5)*cell,y=(cy+.5)*cell;
+      const ring=document.createElementNS(NS,'circle');
+      ring.setAttribute('cx',x);ring.setAttribute('cy',y);ring.setAttribute('r',cell*.2);
+      ring.setAttribute('fill','rgba(255,255,255,.3)');ring.setAttribute('stroke','rgba(0,0,0,.14)');ring.setAttribute('stroke-width','3');
+      ring.setAttribute('pointer-events','none');
+      svg.appendChild(ring);
+      if(k===0){
+        const t=document.createElementNS(NS,'text');t.setAttribute('class','lbl');
+        t.setAttribute('x',x);t.setAttribute('y',y);t.setAttribute('text-anchor','middle');
+        t.setAttribute('dominant-baseline','central');t.setAttribute('font-size',cell*.45);
+        svg.appendChild(t);
+      }
     });
+    e.appendChild(svg);
     board.appendChild(e);els.push(e);
   });
 }
@@ -553,13 +603,13 @@ function win(){
   const next=level+1;
   if((+localStorage.getItem('so-max')||1)<next)localStorage.setItem('so-max',next);
 }
-function clearHint(){if(hintEl){hintEl.classList.remove('hint');const f=hintEl.querySelector('.c');if(f)f.textContent='';hintEl=null}}
+function clearHint(){if(hintEl){hintEl.classList.remove('hint');const f=hintEl.querySelector('.lbl');if(f)f.textContent='';hintEl=null}}
 function hint(){
   clearHint();
   const sol=solveAny(L,state,1500);
   if(!sol||!sol.length)return;
   const [i,d]=sol[0];
-  hintEl=els[i];hintEl.classList.add('hint');hintEl.firstChild.textContent=ARROWS[d];
+  hintEl=els[i];hintEl.classList.add('hint');hintEl.querySelector('.lbl').textContent=ARROWS[d];
 }
 
 /* slepen */
