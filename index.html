@@ -63,7 +63,7 @@ button.ghost{background:#2c3263}
 <footer>
 <button id="undo">↩ Terug</button>
 <button id="restart">⟲ Opnieuw</button>
-<button id="hint">💡 Hint</button>
+<button id="hint">💡 Hint (1 zet)</button>
 </footer>
 <button id="resetProg">Voortgang wissen</button>
 <div id="win"><h2>🎉 Level gehaald!</h2><div id="winInfo"></div><button id="next">Volgend level</button></div>
@@ -555,7 +555,12 @@ function paint(){
     ge.shown=left;
   });
   clearHint();
+  renderInfo();
+}
+// teller en knoppen; een hint kost 1 zet, en de zet die je daarna doet ook
+function renderInfo(){
   $('undo').disabled=!hist.length||moves>=maxMoves;
+  $('hint').disabled=moves>=maxMoves-1;   // er moet nog ruimte zijn voor de hint én de zet
   const left=maxMoves-moves;
   $('info').textContent=`Zetten: ${moves} / ${maxMoves}  ·  Richtlijn: ${par}`;
   $('info').classList.toggle('low',left<=3);
@@ -600,10 +605,12 @@ function win(){
 }
 function clearHint(){if(hintEl){hintEl.classList.remove('hint');const f=hintEl.querySelector('.lbl');if(f)f.textContent='';hintEl=null}}
 function hint(){
-  clearHint();
+  if(hintEl)return;                      // deze hint staat er al: gratis opnieuw bekijken is niet nodig
+  if(moves>=maxMoves-1)return;
   const sol=solveAny(L,state,1500);
   if(!sol||!sol.length)return;
   const [i,d]=sol[0];
+  moves++;renderInfo();                  // de hint zelf kost 1 zet
   hintEl=els[i];hintEl.classList.add('hint');hintEl.querySelector('.lbl').textContent=ARROWS[d];
 }
 
