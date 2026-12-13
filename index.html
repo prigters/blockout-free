@@ -525,11 +525,6 @@ function build(){
     svg.appendChild(path);
     b.cells.forEach(([cx,cy],k)=>{
       const x=(cx+.5)*cell,y=(cy+.5)*cell;
-      const ring=document.createElementNS(NS,'circle');
-      ring.setAttribute('cx',x);ring.setAttribute('cy',y);ring.setAttribute('r',cell*.2);
-      ring.setAttribute('fill','rgba(255,255,255,.3)');ring.setAttribute('stroke','rgba(0,0,0,.14)');ring.setAttribute('stroke-width','3');
-      ring.setAttribute('pointer-events','none');
-      svg.appendChild(ring);
       if(k===0){
         const t=document.createElementNS(NS,'text');t.setAttribute('class','lbl');
         t.setAttribute('x',x);t.setAttribute('y',y);t.setAttribute('text-anchor','middle');
