@@ -25,4 +25,4 @@ Open `index.html` in een browser (desktop of mobiel).
 - Voortgang wordt lokaal bewaard; met de knop "Voortgang wissen" onderaan (met bevestiging) begin je weer bij level 1
 
 ## Extra tool
-`frames.html`: zet een video om naar screenshots (elke X seconden, PNG of JPEG, eigen breedte) en download ze als ZIP. Draait helemaal in de browser; er wordt niets geüpload.
+`frames.html`: zet een video om naar screenshots (elke X seconden, PNG of JPEG, eigen breedte) en download ze als ZIP. Je kunt een bestand uploaden of een directe videolink (.mp4/.webm) plakken; YouTube-links werken niet. Draait helemaal in de browser; er wordt niets geüpload.

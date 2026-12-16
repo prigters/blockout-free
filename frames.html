@@ -26,7 +26,14 @@ progress{width:100%;height:10px;margin:8px 0;display:none}
 .f img{width:100%;display:block}
 .f span{position:absolute;left:4px;bottom:4px;background:rgba(0,0,0,.6);font-size:11px;padding:2px 6px;border-radius:6px}
 .f input{position:absolute;right:6px;top:6px;min-width:0;width:28px;height:28px;padding:0}
-#err{color:#f87171;font-size:14px}
+#err{color:#f87171;font-size:14px;margin:6px 0}
+#tabs{display:flex;gap:8px;margin-bottom:10px}
+#tabs button{background:#2c3263;min-height:40px}
+#tabs button.on{background:#4c56b8}
+#linkbox{display:none;gap:8px}
+#linkbox.show{display:flex}
+#linkbox input{flex:1;min-width:0}
+#hintbox{font-size:13px;opacity:.7;margin-top:8px}
 video{position:absolute;left:0;top:0;width:2px;height:2px;opacity:.01;pointer-events:none}
 </style>
 </head>
@@ -35,7 +42,10 @@ video{position:absolute;left:0;top:0;width:2px;height:2px;opacity:.01;pointer-ev
 <h1>🎞️ Video → screenshots</h1>
 <p class="sub">Kies een video, stel in hoe vaak er een screenshot genomen wordt en download alles als ZIP. Alles gebeurt in je browser; er wordt niets geüpload.</p>
 
+<div id="tabs"><button id="tabFile" class="on">Bestand uploaden</button><button id="tabLink">Videolink (mp4/webm)</button></div>
 <div id="drop">Sleep een video hierheen of klik om te kiezen<br><small>mp4, webm, mov (afhankelijk van je browser)</small></div>
+<div id="linkbox"><input type="url" id="url" placeholder="https://…/video.mp4" inputmode="url" autocapitalize="off" autocorrect="off"><button id="loadUrl">Laden</button></div>
+<div id="hintbox" hidden>Plak een directe link naar een videobestand (eindigt op .mp4 of .webm). De server van die link moet het toestaan dat andere sites de beelden lezen (CORS); bij je eigen hosting of bijvoorbeeld GitHub-bestanden is dat meestal zo. Een YouTube-link werkt niet: download de video dan zelf en gebruik "Bestand uploaden".</div>
 <input type="file" id="file" accept="video/*" hidden>
 <div id="info"></div>
 <div id="err"></div>
@@ -70,17 +80,56 @@ $('file').onchange=e=>e.target.files[0]&&load(e.target.files[0]);
 ['dragleave','drop'].forEach(t=>$('drop').addEventListener(t,e=>{e.preventDefault();$('drop').classList.remove('over')}));
 $('drop').addEventListener('drop',e=>e.dataTransfer.files[0]&&load(e.dataTransfer.files[0]));
 
-function load(f){
-  $('err').textContent='';frames=[];$('grid').innerHTML='';$('actions').hidden=true;
-  if(url)URL.revokeObjectURL(url);
-  name=f.name.replace(/\.[^.]+$/,'').replace(/[^\w\-]+/g,'_')||'video';
-  url=URL.createObjectURL(f);v.src=url;
-  v.onerror=()=>{$('err').textContent='Deze browser kan dit videoformaat niet afspelen. Probeer Chrome, Edge of Safari, of een andere video.';$('opts').hidden=true};
+function attach(label){
+  v.onerror=()=>{
+    $('err').textContent=v.crossOrigin
+      ?'Kan deze link niet laden. Controleer dat het een directe link naar een videobestand is (.mp4 of .webm) en dat de server het uitlezen van beelden toestaat (CORS). Lukt het niet, download de video dan en gebruik "Bestand uploaden".'
+      :'Deze browser kan dit videoformaat niet afspelen. Probeer Chrome, Edge of Safari, of een andere video.';
+    $('opts').hidden=true;$('info').textContent='';
+  };
   v.onloadedmetadata=()=>{
-    $('info').textContent=`${f.name} · ${v.videoWidth}×${v.videoHeight} · ${v.duration.toFixed(1)} s`;
+    $('info').textContent=`${label} · ${v.videoWidth}×${v.videoHeight} · ${v.duration.toFixed(1)} s`;
     $('to').value=v.duration.toFixed(1);$('from').value=0;$('opts').hidden=false;
   };
 }
+function reset(){
+  $('err').textContent='';$('info').textContent='';frames=[];$('grid').innerHTML='';$('actions').hidden=true;$('opts').hidden=true;
+  if(url){URL.revokeObjectURL(url);url=null}
+}
+function load(f){
+  reset();
+  name=f.name.replace(/\.[^.]+$/,'').replace(/[^\w\-]+/g,'_')||'video';
+  v.removeAttribute('crossorigin');v.crossOrigin=null;
+  attach(f.name);
+  url=URL.createObjectURL(f);v.src=url;
+}
+
+/* ---- videolink ---- */
+const YT=/(^|\.)(youtube\.com|youtu\.be|youtube-nocookie\.com|googlevideo\.com)$/i;
+function loadLink(){
+  reset();
+  const raw=$('url').value.trim();
+  let u;try{u=new URL(raw)}catch(e){$('err').textContent='Dit is geen geldige link.';return}
+  if(!/^https?:$/.test(u.protocol)){$('err').textContent='Gebruik een link die met http:// of https:// begint.';return}
+  if(YT.test(u.hostname)){
+    $('err').textContent='YouTube-video\'s kunnen hier niet rechtstreeks worden geladen: YouTube staat niet toe dat een website de beelden uitleest. Download de video zelf (alleen als je daar toestemming voor hebt) en gebruik "Bestand uploaden".';
+    return;
+  }
+  name=(u.pathname.split('/').pop()||'video').replace(/\.[^.]+$/,'').replace(/[^\w\-]+/g,'_')||'video';
+  v.crossOrigin='anonymous';          // nodig om beelden te mogen uitlezen
+  attach(u.hostname+u.pathname.slice(-30));
+  $('info').textContent='Laden…';
+  v.src=u.href;
+}
+$('loadUrl').onclick=loadLink;
+$('url').addEventListener('keydown',e=>{if(e.key==='Enter')loadLink()});
+function tab(link){
+  $('tabFile').classList.toggle('on',!link);$('tabLink').classList.toggle('on',link);
+  $('drop').style.display=link?'none':'';
+  $('linkbox').classList.toggle('show',link);$('hintbox').hidden=!link;
+  $('err').textContent='';
+}
+$('tabFile').onclick=()=>tab(false);$('tabLink').onclick=()=>tab(true);
 
 /* ---- frames maken ---- */
 // Safari stuurt 'seeked' niet altijd (bv. bij dezelfde tijd): daarom een korte time-out als vangnet
