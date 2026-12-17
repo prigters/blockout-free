@@ -15,6 +15,8 @@ h1{font-size:18px;margin:0}
 .lvl{font-weight:700;background:#2c3263;padding:6px 14px;border-radius:20px;min-width:92px;text-align:center}
 .arrow{padding:6px 12px}
 #info{font-size:14px;opacity:.8;height:20px}
+#info.bump{animation:bump .7s}
+@keyframes bump{0%{transform:scale(1);color:#fde047}30%{transform:scale(1.25);color:#fde047}100%{transform:scale(1)}}
 #info.low{color:#f87171;opacity:1;font-weight:700}
 #tag.d0{color:#86efac}#tag.d1{color:#fde68a}#tag.d2{color:#fca5a5}
 #tag{white-space:nowrap;font-size:12px;font-weight:700;color:#fca5a5;height:16px;letter-spacing:.04em;text-transform:uppercase}
@@ -121,6 +123,11 @@ const SHAPES={
 // L = {W,H,walls:Uint8Array,blocks:[{cells,w,h,c}],gates:[{c,side,p,len}]}, state = [{x,y,out}]
 // Kluis: een vak met een kleur en een getal. Zolang minder dan n blokken van die kleur van het bord zijn,
 // is het vak dicht (werkt als muur) en liggen de blokken erin verborgen. Daarna gaat het open.
+function vaultOpenArr(L,st){
+  const cnt={};
+  for(let j=0;j<st.length;j++)if(st[j].out){const fc=L.blocks[j].c2||L.blocks[j].c;cnt[fc]=(cnt[fc]||0)+1}
+  return (L.vaults||[]).map(v=>(cnt[v.c]||0)>=v.n);
+}
 function stamp(L,st){
   const occ=L.walls.slice();
   occ.outs=0;
@@ -262,6 +269,7 @@ function solveBest(L,start,cap,ms){
 function solveBomb(L,st,done,ms=400){
   const b=L.bomb;
   if(!b||st[b.i].out)return solveAny(L,st,ms);
+  if(L.blocks[b.i].vault!==undefined&&!vaultOpenArr(L,st)[0])return solveAny(L,st,ms);   // lont telt nog niet
   const R=b.fuse-done;
   if(R<=0)return null;
   // eerst een gewone oplossing proberen; gaat de bom daarin op tijd weg, dan is die goed
@@ -606,6 +614,7 @@ function gen(l){
     best={L,st:[{x:0,y:0,out:false}],par:1,sol:[[0,1]]};
   }
   addBomb(best,l,P);
+  addStars(best,l,P);
   return best;
 }
 // Dynamiet vanaf level 35 (gemiddeld: om de andere keer, moeilijk: altijd). De lont wordt uit de
@@ -620,18 +629,44 @@ function addBomb(best,l,P){
     s[i]={x:r.x,y:r.y,out:r.out,l:r.l};if(r.out)exitAt[i]=k+1;
   }
   const lo=Math.max(3,Math.ceil(sol.length*0.3)),hi=Math.ceil(sol.length*0.8);
-  const free=i=>L.blocks[i].vault===undefined;
-  let cand=exitAt.map((e,i)=>e>=lo&&e<=hi&&free(i)?i:-1).filter(i=>i>=0);
-  if(!cand.length)cand=exitAt.map((e,i)=>e>=3&&free(i)?i:-1).filter(i=>i>=0);
-  if(!cand.length)return;
+  // bij een blok in een kluis begint de lont pas als de kluis opengaat
+  let openStep=0;
+  if(L.vaults&&L.vaults.length){
+    let s2=st.map(x=>({...x}));
+    for(let k=0;k<sol.length&&!openStep;k++){
+      const [i,d]=sol[k],r=slide(L,s2,i,d);s2[i]={x:r.x,y:r.y,out:r.out,l:r.l};
+      if(vaultOpenArr(L,s2)[0])openStep=k+1;
+    }
+  }
+  const isCargo=i=>L.blocks[i].vault!==undefined;
+  const slack=P.d===2?3:5;
+  const cargoC=exitAt.map((e,i)=>isCargo(i)&&openStep&&e>openStep?i:-1).filter(i=>i>=0);
+  let cand=exitAt.map((e,i)=>e>=lo&&e<=hi&&!isCargo(i)?i:-1).filter(i=>i>=0);
+  if(!cand.length)cand=exitAt.map((e,i)=>e>=3&&!isCargo(i)?i:-1).filter(i=>i>=0);
   seed=l*104729+5;
-  const j=cand[ri(cand.length)];
-  L.bomb={i:j,fuse:exitAt[j]+(P.d===2?3:5)};
+  let j;
+  if(cargoC.length&&(rng()<.6||!cand.length)){
+    j=cargoC[ri(cargoC.length)];
+    L.bomb={i:j,fuse:exitAt[j]-openStep+slack};
+    return;
+  }
+  if(!cand.length)return;
+  j=cand[ri(cand.length)];
+  L.bomb={i:j,fuse:exitAt[j]+slack};
+}
+// bonusstenen (sterren): als zo'n blok van het bord gaat, krijg je er een paar zetten bij
+function addStars(best,l,P){
+  if(l<20||P.d===0)return;
+  const {L}=best;
+  seed=l*31337+7;
+  const n=l<50?1:2;
+  const idx=L.blocks.map((_,i)=>i).filter(i=>L.blocks[i].vault===undefined&&!(L.bomb&&L.bomb.i===i)).sort(()=>rng()-.5);
+  for(const i of idx.slice(0,n))L.blocks[i].bonus=P.d===2?3:2;
 }
 
 /* ---------- UI ---------- */
 let level=+localStorage.getItem('so-level')||1;
-let L,state,start,par,maxMoves,hist,moves,els=[],gateEls=[],vaultEls=[],cell,hintEl=null,bombEl=null,exploded=false;
+let L,state,start,par,maxMoves,hist,moves,els=[],gateEls=[],vaultEls=[],cell,hintEl=null,bombEl=null,exploded=false,openMove=null;
 const $=id=>document.getElementById(id);
 const board=$('board');
 
@@ -693,6 +728,15 @@ function build(){
     path.setAttribute('stroke-width','2.5');path.setAttribute('stroke-linejoin','round');
     svg.appendChild(path);
     e._shape=path;
+    if(b.bonus){   // bonussteen: sterretjes in elke cel
+      b.cells.forEach(([cx,cy])=>{
+        const st2=document.createElementNS(NS,'text');
+        st2.setAttribute('x',(cx+.2)*cell);st2.setAttribute('y',(cy+.34)*cell);
+        st2.setAttribute('font-size',cell*.3);st2.setAttribute('fill','#fff8c4');st2.setAttribute('opacity','.9');
+        st2.setAttribute('pointer-events','none');st2.textContent='★';
+        svg.appendChild(st2);
+      });
+    }
     if(b.c2){
       const inner=document.createElementNS(NS,'path');
       inner.setAttribute('d',piecePath(b.cells,cell,m+cell*.24,r*.6));
@@ -765,20 +809,25 @@ function paint(){
   renderInfo();
 }
 // teller en knoppen; een hint kost 1 zet, en de zet die je daarna doet ook
-function bombLeft(){return L.bomb&&!state[L.bomb.i].out?L.bomb.fuse-moves:null}
+const bombCargo=()=>L.bomb&&L.blocks[L.bomb.i].vault!==undefined;
+// zetten die de lont al brandt: bij een bom in een kluis pas vanaf het openen
+const bombElapsed=(om=openMove)=>bombCargo()?(om==null?0:moves-om):moves;
+function bombLeft(){return L.bomb&&!state[L.bomb.i].out?L.bomb.fuse-bombElapsed():null}
+const bonusNow=()=>state.reduce((a,s,i)=>a+(s.out&&L.blocks[i].bonus||0),0);
+const lim=()=>maxMoves+bonusNow();
 function renderInfo(){
   const bl=bombLeft(),prevS=hist[hist.length-1];
   // Terug mag niet als de bom daardoor weer op het bord komt terwijl de lont al op is
-  const undoBoom=L.bomb&&prevS&&!prevS[L.bomb.i].out&&state[L.bomb.i].out&&L.bomb.fuse-moves<=0;
-  $('undo').disabled=!hist.length||moves>=maxMoves||exploded||undoBoom;
-  $('hint').disabled=moves>=maxMoves-1||exploded||(bl!==null&&bl<=1);   // ruimte voor de hint én de zet
+  const undoBoom=L.bomb&&prevS&&!prevS[L.bomb.i].out&&state[L.bomb.i].out&&L.bomb.fuse-bombElapsed(prevS.om)<=0;
+  $('undo').disabled=!hist.length||moves>=lim()||exploded||undoBoom;
+  $('hint').disabled=moves>=lim()-1||exploded||(bl!==null&&bl<=1);   // ruimte voor de hint én de zet
   if(bombEl){
-    const n=Math.max(0,L.bomb.fuse-moves);
+    const n=Math.max(0,L.bomb.fuse-bombElapsed());
     bombEl.querySelector('.bt').textContent=n;
     bombEl.classList.toggle('hot',n<=3);
   }
-  const left=maxMoves-moves;
-  $('info').textContent=`Zetten: ${moves} / ${maxMoves}  ·  Richtlijn: ${par}`;
+  const left=lim()-moves,bn=bonusNow();
+  $('info').textContent=`Zetten: ${moves} / ${lim()}`+(bn?` (+${bn} ⭐)`:'')+`  ·  Richtlijn: ${par}`;
   $('info').classList.toggle('low',left<=3);
 }
 function load(l){
@@ -792,26 +841,29 @@ function load(l){
     L=g.L;start=g.st;par=g.par;
     const dd=difficulty(level);
     $('tag').className='d'+dd;
-    $('tag').textContent=[DIFF_NAME[dd],L.twin?'Tweelingbord':'',L.gates.some(x=>x.lock)?'IJspoort':'',L.bomb?'Dynamiet':'',(L.vaults||[]).length?'Kluis':'',L.blocks.some(b=>b.c2)?'Tweekleurig':''].filter(Boolean).join(' · ');
+    $('tag').textContent=[DIFF_NAME[dd],L.twin?'Tweelingbord':'',L.gates.some(x=>x.lock)?'IJspoort':'',L.bomb?'Dynamiet':'',(L.vaults||[]).length?'Kluis':'',L.blocks.some(b=>b.c2)?'Tweekleurig':'',L.blocks.some(b=>b.bonus)?'Bonus':''].filter(Boolean).join(' · ');
     maxMoves=par+Math.max(3,Math.ceil(par*0.5));
     reset();
   },20);
 }
 function reset(){
-  state=start.map(s=>({...s}));hist=[];moves=0;exploded=false;
+  state=start.map(s=>({...s}));hist=[];moves=0;exploded=false;openMove=null;
   $('lose').classList.remove('show');$('win').classList.remove('show');
   build();paint();
 }
 function move(i,d){
-  if(state[i].out||moves>=maxMoves||exploded)return;
+  if(state[i].out||moves>=lim()||exploded)return;
   const r=slide(L,state,i,d);
   if(!r)return;
-  hist.push(state.map(s=>({...s})));
+  const h=state.map(s=>({...s}));h.om=openMove;hist.push(h);
+  const vBefore=bombCargo()&&vaultOpenArr(L,state)[0];
   state[i]={x:r.x,y:r.y,out:r.out,l:r.l,d:r.out?d:undefined};
   moves++;
+  if(bombCargo()&&!vBefore&&vaultOpenArr(L,state)[0])openMove=moves;   // kluis net open: nu begint de lont
   paint();
+  if(r.out&&L.blocks[i].bonus){const f=$('info');f.classList.remove('bump');void f.offsetWidth;f.classList.add('bump')}
   if(state.every(s=>s.out))setTimeout(win,400);
-  else if(!checkBoom()&&moves>=maxMoves)lose('😵 Geen zetten meer','Probeer het nog eens.');
+  else if(!checkBoom()&&moves>=lim())lose('😵 Geen zetten meer','Probeer het nog eens.');
 }
 function lose(title,txt){
   $('loseTitle').textContent=title;$('loseTxt').textContent=txt;
@@ -819,7 +871,8 @@ function lose(title,txt){
 }
 // bom nog op het bord en de lont is op: ontploft
 function checkBoom(){
-  if(!L.bomb||state[L.bomb.i].out||L.bomb.fuse-moves>0)return false;
+  const bl=bombLeft();
+  if(bl===null||bl>0)return false;
   exploded=true;renderInfo();
   lose('💥 Dynamiet ontploft','Het dynamiet moest op tijd door zijn poort.');
   return true;
@@ -833,8 +886,8 @@ function win(){
 function clearHint(){if(hintEl){hintEl.classList.remove('hint');const f=hintEl.querySelector('.lbl');if(f)f.textContent='';hintEl=null}}
 function hint(){
   if(hintEl)return;                      // deze hint staat er al: gratis opnieuw bekijken is niet nodig
-  if(moves>=maxMoves-1)return;
-  const sol=solveBomb(L,state,moves+1,1500);   // de hint kost zelf ook een zet
+  if(moves>=lim()-1)return;
+  const sol=solveBomb(L,state,bombElapsed()+1,1500);   // de hint kost zelf ook een zet
   if(!sol||!sol.length)return;
   const [i,d]=sol[0];
   moves++;renderInfo();                  // de hint zelf kost 1 zet
@@ -865,7 +918,7 @@ addEventListener('keydown',e=>{
 });
 
 // terug zet het bord terug, maar geeft de zet niet terug
-$('undo').onclick=()=>{if(!$('undo').disabled){state=hist.pop();paint()}};
+$('undo').onclick=()=>{if(!$('undo').disabled){state=hist.pop();openMove=state.om==null?null:state.om;paint()}};
 $('retry').onclick=reset;
 // voortgang wissen: eerst bevestigen, dan terug naar level 1
 $('resetProg').onclick=()=>{

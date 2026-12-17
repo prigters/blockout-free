@@ -5,6 +5,8 @@ Gratis blokkenpuzzel in de stijl van "Block Out!" (kleur-sorteer/schuifpuzzel). 
 Open `index.html` in een browser (desktop of mobiel).
 
 ## Regels
+- **Bonusstenen** (vanaf level 20, ★ op het blok): als zo een blok van het bord gaat, krijg je 2 (moeilijk: 3) extra zetten.
+- **Dynamiet in een kluis**: de lont begint pas te tellen als de kluis opengaat.
 - **Tweekleurige blokken** (vanaf level 40): door de poort van de buitenste kleur verliest het blok zijn schil en blijft liggen in de binnenste kleur; die moet daarna nog door de poort van die kleur.
 - **Kluizen** (vanaf level 55, gemiddeld, oneven levels): een vak met een getal blijft dicht tot dat aantal blokken van de kleur van de kluis door hun poort is; dan komen de blokken erin vrij.
 - Sleep een blok in een richting; het schuift tot het een muur of ander blok raakt.
