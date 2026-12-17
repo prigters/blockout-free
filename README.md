@@ -5,6 +5,7 @@ Gratis blokkenpuzzel in de stijl van "Block Out!" (kleur-sorteer/schuifpuzzel). 
 Open `index.html` in een browser (desktop of mobiel).
 
 ## Regels
+- **Kluizen** (vanaf level 55, gemiddeld, oneven levels): een vak met een getal blijft dicht tot dat aantal blokken van de kleur van de kluis door hun poort is; dan komen de blokken erin vrij.
 - Sleep een blok in een richting; het schuift tot het een muur of ander blok raakt.
 - Een blok verlaat het bord via de poort van zijn eigen kleur, mits het er helemaal in past.
 - Haal alle blokken van het bord. Terugzetten is onbeperkt en gratis.

@@ -45,6 +45,12 @@ button{font:inherit;font-weight:700;color:#fff;background:#4c56b8;border:0;borde
 button:active{transform:scale(.96)}
 button:disabled{opacity:.4}
 button.ghost{background:#2c3263}
+.vault{position:absolute;border-radius:10px;border:3px solid var(--vc);background:#1b1f3a;display:flex;align-items:center;justify-content:center;pointer-events:none;transition:opacity .4s,transform .4s;overflow:hidden}
+.vault .vt{position:absolute;inset:0;background:repeating-linear-gradient(135deg,var(--vc) 0 8px,transparent 8px 16px);opacity:.22}
+.vault .vb{position:relative;width:36px;height:36px;border-radius:50%;background:var(--vc);color:#111827;font-weight:800;font-size:19px;display:flex;align-items:center;justify-content:center;box-shadow:0 0 0 3px #111827}
+.vault.open{opacity:0;transform:scale(.85)}
+.blk.vh{opacity:0;transform:scale(.6)}
+.blk.vh path.shape{pointer-events:none}
 .bomb circle.bc{fill:#1f2937;stroke:#f59e0b}
 .bomb.hot circle.bc{fill:#7f1d1d;stroke:#ef4444}
 .bomb text{fill:#fff;font-weight:800;pointer-events:none}
@@ -113,11 +119,27 @@ const SHAPES={
 
 /* ---------- logica ---------- */
 // L = {W,H,walls:Uint8Array,blocks:[{cells,w,h,c}],gates:[{c,side,p,len}]}, state = [{x,y,out}]
+// Kluis: een vak met een kleur en een getal. Zolang minder dan n blokken van die kleur van het bord zijn,
+// is het vak dicht (werkt als muur) en liggen de blokken erin verborgen. Daarna gaat het open.
 function stamp(L,st){
   const occ=L.walls.slice();
   occ.outs=0;
+  const V=L.vaults;
+  let openV=null;
+  if(V&&V.length){
+    const cnt={};
+    for(let j=0;j<st.length;j++)if(st[j].out)cnt[L.blocks[j].c]=(cnt[L.blocks[j].c]||0)+1;
+    openV=V.map(v=>(cnt[v.c]||0)>=v.n);
+    occ.hid=new Uint8Array(st.length);
+    V.forEach((v,k)=>{
+      if(openV[k])return;
+      for(let y=v.y;y<v.y+v.h;y++)for(let x=v.x;x<v.x+v.w;x++)occ[y*L.W+x]=255;
+    });
+  }
   for(let j=0;j<st.length;j++){
     if(st[j].out){occ.outs++;continue}
+    const bv=L.blocks[j].vault;
+    if(bv!==undefined&&openV&&!openV[bv]){occ.hid[j]=1;continue}
     for(const [cx,cy] of L.blocks[j].cells)occ[(st[j].y+cy)*L.W+st[j].x+cx]=j+1;
   }
   return occ;
@@ -158,7 +180,11 @@ function slideOcc(L,st,i,d,occ){
     x=nx;y=ny;steps++;
   }
 }
-const slide=(L,st,i,d)=>slideOcc(L,st,i,d,stamp(L,st));
+const slide=(L,st,i,d)=>{
+  const occ=stamp(L,st);
+  if(occ.hid&&occ.hid[i])return null;      // blok zit nog in een gesloten kluis
+  return slideOcc(L,st,i,d,occ);
+};
 const key=st=>st.map(b=>b.out?'o':String.fromCharCode(48+b.y*10+b.x)).join('');
 
 function solve(L,start,cap,ms){
@@ -172,7 +198,7 @@ function solve(L,start,cap,ms){
     for(const {st,k} of q){
       const occ=stamp(L,st);
       for(let i=0;i<st.length;i++){
-        if(st[i].out)continue;
+        if(st[i].out||(occ.hid&&occ.hid[i]))continue;
         for(let d=0;d<4;d++){
           const r=slideOcc(L,st,i,d,occ);
           if(!r)continue;
@@ -208,7 +234,7 @@ function solveBest(L,start,cap,ms){
     const {st,k}=buckets[r][heads[r]++];
     const occ=stamp(L,st);
     for(let i=0;i<st.length;i++){
-      if(st[i].out)continue;
+      if(st[i].out||(occ.hid&&occ.hid[i]))continue;
       for(let d=0;d<4;d++){
         const m=slideOcc(L,st,i,d,occ);
         if(!m)continue;
@@ -243,7 +269,7 @@ function solveBomb(L,st,done,ms=400){
     for(const {st:cs,k} of q){
       const occ=stamp(L,cs);
       for(let i=0;i<cs.length;i++){
-        if(cs[i].out)continue;
+        if(cs[i].out||(occ.hid&&occ.hid[i]))continue;
         for(let d=0;d<4;d++){
           const r=slideOcc(L,cs,i,d,occ);
           if(!r)continue;
@@ -371,14 +397,28 @@ function bbox(cells){return{w:Math.max(...cells.map(c=>c[0]))+1,h:Math.max(...ce
 
 let lastFail='';
 // bouwt één bord (lokale coördinaten): muren, blokken en poorten. sides = toegestane poortzijden
-function buildBoard(P,W,h,nb,colors,sides,tmpl){
+function buildBoard(P,W,h,nb,colors,sides,tmpl,wantVault){
   const walls=makeWalls(tmpl,W,h,P.hard);
-  let open=0;for(let i=0;i<walls.length;i++)if(!walls[i])open++;
+  // kluis: een vrij vak van 2-3 breed en hoog, niet tegen de rand (zodat poorten vrij blijven)
+  let vault=null;
+  if(wantVault){
+    for(let t=0;t<30&&!vault;t++){
+      const vw=2+ri(2),vh=2+ri(2);
+      if(vw>W-2||vh>h-2)continue;
+      const x=1+ri(W-vw-1),y=1+ri(h-vh-1);
+      let ok=true;
+      for(let yy=0;yy<vh;yy++)for(let xx=0;xx<vw;xx++)if(walls[(y+yy)*W+x+xx])ok=false;
+      if(ok)vault={x,y,w:vw,h:vh};
+    }
+  }
   const occ=walls.slice(),blocks=[],st=[],pool=shapePool(P.tier);
+  if(vault)for(let yy=0;yy<vault.h;yy++)for(let xx=0;xx<vault.w;xx++)occ[(vault.y+yy)*W+vault.x+xx]=254;
+  let open=0;for(let i=0;i<occ.length;i++)if(!occ[i])open++;
+  const nbE=vault?Math.max(3,nb-2):nb;   // de kluis voegt zelf ook blokken toe
   let area=0,plus=0;
-  for(let i=0;i<nb;i++){
+  for(let i=0;i<nbE;i++){
     // gemiddeld budget per resterend blok; zo blijft er ruimte voor de rest
-    const allow=Math.max(1,Math.floor((open*0.5-area)/(nb-i))+1);
+    const allow=Math.max(1,Math.floor((open*0.5-area)/(nbE-i))+1);
     const cand=pool.filter(c=>c.length<=allow);
     let placed=false;
     for(let t=0;t<60&&!placed;t++){
@@ -388,7 +428,7 @@ function buildBoard(P,W,h,nb,colors,sides,tmpl){
       if(w>W||bh>h||(w>W-1&&bh>h-1))continue;
       const x=ri(W-w+1),y=ri(h-bh+1);
       if(cells.some(([cx,cy])=>occ[(y+cy)*W+x+cx]))continue;
-      if(area+cells.length+(nb-i-1)>open*0.5)continue;
+      if(area+cells.length+(nbE-i-1)>open*0.5)continue;
       cells.forEach(([cx,cy])=>occ[(y+cy)*W+x+cx]=blocks.length+1);
       if(cells.length===5)plus++;
       area+=cells.length;
@@ -419,7 +459,33 @@ function buildBoard(P,W,h,nb,colors,sides,tmpl){
     }
     if(!ok)return null;
   }
-  return{walls,blocks,st,gates};
+  // kluis afmaken: kleur (waarvan minstens n blokken op het bord staan), getal, en de blokken erin
+  let vres=null;
+  if(vault){
+    const cnt={};blocks.forEach(b=>cnt[b.c]=(cnt[b.c]||0)+1);
+    const cs=Object.keys(cnt).filter(c=>cnt[c]>=2);
+    const others=gates.filter(g=>cs.length?true:false);
+    if(cs.length){
+      const c=pick(cs),n=Math.min(cnt[c],2+ri(2));
+      const cocc=new Uint8Array(vault.w*vault.h),cargo=[],want=2+ri(2);
+      const small=SHAPES.rect.concat(SHAPES.corner);
+      for(let t=0;t<60&&cargo.length<want;t++){
+        const g=pick(gates.filter(g=>g.c!==c).length?gates.filter(g=>g.c!==c):gates);
+        const cells=pick(small),bb=bbox(cells);
+        if(bb.w>vault.w||bb.h>vault.h)continue;
+        if((g.side%2===1?bb.h:bb.w)>g.len)continue;        // moet door de poort van zijn kleur kunnen
+        const x=ri(vault.w-bb.w+1),y=ri(vault.h-bb.h+1);
+        if(cells.some(([cx,cy])=>cocc[(y+cy)*vault.w+x+cx]))continue;
+        cells.forEach(([cx,cy])=>cocc[(y+cy)*vault.w+x+cx]=1);
+        cargo.push({cells,w:bb.w,h:bb.h,c:g.c,x:vault.x+x,y:vault.y+y});
+      }
+      if(cargo.length>=2){
+        vres={x:vault.x,y:vault.y,w:vault.w,h:vault.h,c,n};
+        for(const k of cargo){blocks.push({cells:k.cells,w:k.w,h:k.h,c:k.c,vault:0});st.push({x:k.x,y:k.y,out:false})}
+      }
+    }
+  }
+  return{walls,blocks,st,gates,vault:vres};
 }
 // ijspoorten: gaan pas open als genoeg blokken (over alle borden samen) van het bord zijn
 function setLocks(L,P,l,soft=0){
@@ -433,6 +499,8 @@ function setLocks(L,P,l,soft=0){
   for(const gi of idx)L.gates[gi].lock=1+ri(maxLock);
 }
 const TMPLS=['rect','stair','notch','bars','bars','stair'];
+// kluizen vanaf level 55: gemiddeld en moeilijk, op oneven levels
+function wantVault(l,P){return l>=55&&P.d===1&&!P.twin&&P.W>=5&&P.H>=5&&l%2===1}
 function tryGen(l){
   const P=params(l);
   const {W,n}=P;
@@ -440,9 +508,11 @@ function tryGen(l){
   if(!P.twin){
     const nCol=P.multi?Math.max(3,Math.ceil(n*0.65)):n;
     const tmpl=P.tmpl||pick(TMPLS);
-    const B=buildBoard(P,W,P.H,n,all.slice(0,Math.min(nCol,COLORS.length)),[0,1,2,3],tmpl);
+    const cols=all.slice(0,Math.min(nCol,COLORS.length)),wv=wantVault(l,P);
+    let B=buildBoard(P,W,P.H,n,cols,[0,1,2,3],tmpl,wv);
+    if(wv&&B&&!B.vault)B=buildBoard(P,W,P.H,n,cols,[0,1,2,3],tmpl,false);   // kluis lukte niet: gewoon een level zonder
     if(!B||B.blocks.length<Math.max(2,n-1)){lastFail='blokken';return null}
-    const L={W,H:P.H,walls:B.walls,blocks:B.blocks,gates:B.gates,tmpl,twin:false};
+    const L={W,H:P.H,walls:B.walls,blocks:B.blocks,gates:B.gates,tmpl,twin:false,vaults:B.vault?[B.vault]:[]};
     setLocks(L,P,l);
     return{L,st:B.st};
   }
@@ -450,14 +520,15 @@ function tryGen(l){
   // gemaakt en gecontroleerd; daarna worden ze samengevoegd (kleuren en poorten blijven per bord)
   const ns=[Math.ceil(n/2),Math.floor(n/2)],hs=[P.H1,P.H2],sidesBy=[[0,1,3],[2,1,3]];
   const parts=[];
+  const kv=wantVault(l,P)?(hs[0]>hs[1]?0:hs[1]>hs[0]?1:ri(2)):-1;   // in welk bord de kluis komt
   for(let k=0;k<2;k++){
     const nCol=Math.max(3,Math.ceil(ns[k]*0.65));
     const cols=all.slice(k*5,k*5+Math.min(nCol,5));
     let B=null;
     for(let a=0;a<14&&!B;a++){
-      const cand=buildBoard(P,W,hs[k],ns[k],cols,sidesBy[k],P.tmpl||pick(TMPLS));
+      const cand=buildBoard(P,W,hs[k],ns[k],cols,sidesBy[k],P.tmpl||pick(TMPLS),k===kv);
       if(!cand||cand.blocks.length<Math.max(2,ns[k]-1))continue;
-      const Lr={W,H:hs[k],walls:cand.walls,blocks:cand.blocks,gates:cand.gates};
+      const Lr={W,H:hs[k],walls:cand.walls,blocks:cand.blocks,gates:cand.gates,vaults:cand.vault?[cand.vault]:[]};
       if(solveAny(Lr,cand.st,160))B=cand;
     }
     if(!B){lastFail='bord';return null}
@@ -472,6 +543,11 @@ function tryGen(l){
     blocks:[...parts[0].blocks,...parts[1].blocks],
     gates:[...parts[0].gates,...parts[1].gates.map(g=>({...g,p:g.side%2===1?g.p+off:g.p}))]};
   const st=[...parts[0].st,...parts[1].st.map(q=>({...q,y:q.y+off}))];
+  L.vaults=[];
+  if(parts[0].vault)L.vaults.push(parts[0].vault);
+  if(parts[1].vault)L.vaults.push({...parts[1].vault,y:parts[1].vault.y+off});
+  // blokken in een kluis wijzen naar hun kluis (er is hooguit één per level)
+  L.blocks.forEach(b=>{if(b.vault!==undefined)b.vault=0});
   // sloten kunnen een level onoplosbaar maken: probeer zachtere varianten, en anders zonder slot
   for(let r=0;r<4;r++){
     setLocks(L,P,l,r<1?0:r<2?1:2);
@@ -517,8 +593,9 @@ function addBomb(best,l,P){
     s[i]={x:r.x,y:r.y,out:r.out};if(r.out)exitAt[i]=k+1;
   }
   const lo=Math.max(3,Math.ceil(sol.length*0.3)),hi=Math.ceil(sol.length*0.8);
-  let cand=exitAt.map((e,i)=>e>=lo&&e<=hi?i:-1).filter(i=>i>=0);
-  if(!cand.length)cand=exitAt.map((e,i)=>e>=3?i:-1).filter(i=>i>=0);
+  const free=i=>L.blocks[i].vault===undefined;
+  let cand=exitAt.map((e,i)=>e>=lo&&e<=hi&&free(i)?i:-1).filter(i=>i>=0);
+  if(!cand.length)cand=exitAt.map((e,i)=>e>=3&&free(i)?i:-1).filter(i=>i>=0);
   if(!cand.length)return;
   seed=l*104729+5;
   const j=cand[ri(cand.length)];
@@ -527,7 +604,7 @@ function addBomb(best,l,P){
 
 /* ---------- UI ---------- */
 let level=+localStorage.getItem('so-level')||1;
-let L,state,start,par,maxMoves,hist,moves,els=[],gateEls=[],cell,hintEl=null,bombEl=null,exploded=false;
+let L,state,start,par,maxMoves,hist,moves,els=[],gateEls=[],vaultEls=[],cell,hintEl=null,bombEl=null,exploded=false;
 const $=id=>document.getElementById(id);
 const board=$('board');
 
@@ -540,7 +617,7 @@ function sizeCell(){
 }
 function build(){
   sizeCell();
-  board.innerHTML='';els=[];gateEls=[];bombEl=null;
+  board.innerHTML='';els=[];gateEls=[];vaultEls=[];bombEl=null;
   board.style.width=L.W*cell+'px';board.style.height=L.H*cell+'px';
   board.style.setProperty('--cs',cell+'px');
   for(let y=0;y<L.H;y++)for(let x=0;x<L.W;x++){
@@ -570,6 +647,12 @@ function build(){
     }
     gateEls.push({e,badge,lock:g.lock||0,shown:null});
   }
+  (L.vaults||[]).forEach(v=>{
+    const e=document.createElement('div');e.className='vault';
+    e.style.cssText=`left:${v.x*cell}px;top:${v.y*cell}px;width:${v.w*cell}px;height:${v.h*cell}px;--vc:${v.c}`;
+    e.innerHTML='<div class="vt"></div><div class="vb"></div>';
+    board.appendChild(e);vaultEls.push({e,b:e.querySelector('.vb'),v});
+  });
   L.blocks.forEach((b,i)=>{
     const e=document.createElement('div');e.className='blk';e.dataset.i=i;
     e.style.width=b.w*cell+'px';e.style.height=b.h*cell+'px';
@@ -620,6 +703,14 @@ function paint(){
     e.classList.toggle('out',s.out);
   });
   const outs=state.filter(s=>s.out).length;
+  // kluizen: getal telt af per weggespeeld blok van die kleur; open = blokken erin worden zichtbaar
+  const openV=vaultEls.map(({e,b,v})=>{
+    const n=state.filter((s,i)=>s.out&&L.blocks[i].c===v.c).length;
+    const left=Math.max(0,v.n-n);
+    b.textContent=left;e.classList.toggle('open',left===0);
+    return left===0;
+  });
+  els.forEach((e,i)=>{const bv=L.blocks[i].vault;e.classList.toggle('vh',bv!==undefined&&!openV[bv])});
   L.gates.forEach((g,i)=>{
     const ge=gateEls[i];if(!g.lock)return;
     const left=Math.max(0,g.lock-outs);
@@ -660,7 +751,7 @@ function load(l){
     L=g.L;start=g.st;par=g.par;
     const dd=difficulty(level);
     $('tag').className='d'+dd;
-    $('tag').textContent=[DIFF_NAME[dd],L.twin?'Tweelingbord':'',L.gates.some(x=>x.lock)?'IJspoort':'',L.bomb?'Dynamiet':''].filter(Boolean).join(' · ');
+    $('tag').textContent=[DIFF_NAME[dd],L.twin?'Tweelingbord':'',L.gates.some(x=>x.lock)?'IJspoort':'',L.bomb?'Dynamiet':'',(L.vaults||[]).length?'Kluis':''].filter(Boolean).join(' · ');
     maxMoves=par+Math.max(3,Math.ceil(par*0.5));
     reset();
   },20);
