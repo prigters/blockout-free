@@ -33,3 +33,18 @@ Open `index.html` in een browser (desktop of mobiel).
 
 ## Extra tool
 `frames.html`: zet een video om naar screenshots (elke X seconden, PNG of JPEG, eigen breedte) en download ze als ZIP. Je kunt een bestand uploaden of een directe videolink (.mp4/.webm) plakken; YouTube-links werken niet. Draait helemaal in de browser; er wordt niets geüpload.
+
+## Vooraf gegenereerde levels
+
+De levels staan in `levels/pack-VVVV-TTTT.json` (50 per pakket) met een `levels/index.json`. De game laadt
+daaruit (±10 ms) en genereert alleen nog zelf als een level niet in een pakket zit (bijvoorbeeld voorbij het laatste pakket).
+
+Nieuwe pakketten maken (Playwright met Chromium nodig):
+
+```
+node tools/build-levels.js 201 300      # levels 201-300 in 2 pakketten van 50
+node tools/build-levels.js 201 300 100  # of in 1 pakket van 100
+```
+
+Elk level wordt bij het bouwen gecontroleerd (geen overlap, oplossing speelt door tot een leeg bord). Daarna committen en pushen.
+Let op: de game moet via http(s) draaien (zoals GitHub Pages); vanaf `file://` werkt `fetch` niet en valt de game terug op live genereren.

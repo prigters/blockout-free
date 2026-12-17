@@ -886,21 +886,38 @@ function renderInfo(){
   $('info').textContent=`Zetten: ${moves} / ${lim()}`+(bn?` (+${bn})`:'')+`  ·  Richtlijn: ${par}`;
   $('info').classList.toggle('low',left<=3);
 }
+// Levels staan vooraf gegenereerd in levels/pack-*.json (zie tools/build-levels.js). Staat een level
+// er niet in (of lukt het laden niet), dan wordt het zoals vroeger ter plekke gegenereerd.
+let packIdx=null;const packCache={};let loadSeq=0;
+async function fromPack(l){
+  try{
+    if(!packIdx){const r=await fetch('levels/index.json');packIdx=r.ok?await r.json():[]}
+    const p=packIdx.find(p=>l>=p.from&&l<=p.to);if(!p)return null;
+    if(!packCache[p.file]){const r=await fetch('levels/'+p.file);if(!r.ok)return null;packCache[p.file]=await r.json()}
+    const d=packCache[p.file].levels[l];if(!d)return null;
+    const L={W:d.W,H:d.H,walls:Uint8Array.from(d.walls,ch=>ch==='#'?255:0),tmpl:d.tmpl,twin:!!d.twin,
+      blocks:d.blocks,gates:d.gates,vaults:d.vaults||[]};
+    if(d.bomb)L.bomb=d.bomb;
+    return{L,st:d.st.map(q=>({x:q[0],y:q[1],out:false})),par:d.par};
+  }catch(e){return null}
+}
 function load(l){
   level=Math.max(1,l);localStorage.setItem('so-level',level);
   showLvl();
-  
+  const my=++loadSeq;
   $('win').classList.remove('show');$('lose').classList.remove('show');
   $('info').textContent='Bezig met laden…';
-  setTimeout(()=>{
-    const g=gen(level);
+  (async()=>{
+    let g=await fromPack(level);
+    if(my!==loadSeq)return;
+    if(!g){await new Promise(r=>setTimeout(r,20));if(my!==loadSeq)return;g=gen(level)}
     L=g.L;start=g.st;par=g.par;
     const dd=difficulty(level);
     $('tag').className='d'+dd;
     $('tag').textContent=[DIFF_NAME[dd],L.twin?'Tweelingbord':'',L.gates.some(x=>x.lock)?'IJspoort':'',L.bomb?'Dynamiet':'',(L.vaults||[]).length?'Kluis':'',L.blocks.some(b=>b.c2)?'Tweekleurig':'',L.blocks.some(b=>b.bonus)?'Bonus':''].filter(Boolean).join(' · ');
     maxMoves=par+Math.max(3,Math.ceil(par*0.5));
     reset();
-  },20);
+  })();
 }
 function reset(){
   state=start.map(s=>({...s}));hist=[];moves=0;exploded=false;openMove=null;
