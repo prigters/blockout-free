@@ -20,6 +20,9 @@ h1{font-size:18px;margin:0}
 #winStars{animation:pop .5s}
 @keyframes pop{0%{transform:scale(.4);opacity:0}70%{transform:scale(1.2)}100%{transform:scale(1);opacity:1}}
 .lvl{white-space:nowrap}
+#info{position:relative}
+.plus{position:fixed;color:#4ade80;font-weight:800;font-size:16px;pointer-events:none;animation:rise 1.2s forwards;z-index:30}
+@keyframes rise{0%{opacity:0;transform:translateY(8px)}20%{opacity:1}100%{opacity:0;transform:translateY(-14px)}}
 #info.bump{animation:bump .7s}
 @keyframes bump{0%{transform:scale(1);color:#fde047}30%{transform:scale(1.25);color:#fde047}100%{transform:scale(1)}}
 #info.low{color:#f87171;opacity:1;font-weight:700}
@@ -659,13 +662,13 @@ function addBomb(best,l,P){
   j=cand[ri(cand.length)];
   L.bomb={i:j,fuse:exitAt[j]+slack};
 }
-// bonusstenen (sterren): als zo'n blok van het bord gaat, krijg je er een paar zetten bij
+// bonusstenen (sterren): als zo'n blok van het bord gaat, krijg je er een paar zetten bij (bonusbusje, zoals de tijdbonus in het voorbeeld)
 function addStars(best,l,P){
   if(l<20||P.d===0)return;
   const {L}=best;
   seed=l*31337+7;
   const n=l<50?1:2;
-  const idx=L.blocks.map((_,i)=>i).filter(i=>L.blocks[i].vault===undefined&&!(L.bomb&&L.bomb.i===i)).sort(()=>rng()-.5);
+  const idx=L.blocks.map((_,i)=>i).filter(i=>L.blocks[i].vault===undefined&&!L.blocks[i].c2&&!(L.bomb&&L.bomb.i===i)).sort(()=>rng()-.5);
   for(const i of idx.slice(0,n))L.blocks[i].bonus=P.d===2?3:2;
 }
 
@@ -733,14 +736,20 @@ function build(){
     path.setAttribute('stroke-width','2.5');path.setAttribute('stroke-linejoin','round');
     svg.appendChild(path);
     e._shape=path;
-    if(b.bonus){   // bonussteen: sterretjes in elke cel
-      b.cells.forEach(([cx,cy])=>{
-        const st2=document.createElementNS(NS,'text');
-        st2.setAttribute('x',(cx+.2)*cell);st2.setAttribute('y',(cy+.34)*cell);
-        st2.setAttribute('font-size',cell*.3);st2.setAttribute('fill','#fff8c4');st2.setAttribute('opacity','.9');
-        st2.setAttribute('pointer-events','none');st2.textContent='★';
-        svg.appendChild(st2);
-      });
+    if(b.bonus){   // bonussteen: een bonusbusje met het aantal extra zetten
+      const [bx,by]=b.cells[b.cells.length-1],g=document.createElementNS(NS,'g');
+      g.setAttribute('pointer-events','none');
+      g.setAttribute('transform',`translate(${(bx+.5)*cell} ${(by+.56)*cell})`);
+      const rr=cell*.27;
+      const can=document.createElementNS(NS,'rect');
+      can.setAttribute('x',-rr);can.setAttribute('y',-rr*1.05);can.setAttribute('width',rr*2);can.setAttribute('height',rr*2.1);
+      can.setAttribute('rx',rr*.45);can.setAttribute('fill','#4c1d95');can.setAttribute('stroke','#fde047');can.setAttribute('stroke-width','2');
+      const lid=document.createElementNS(NS,'rect');
+      lid.setAttribute('x',-rr*.55);lid.setAttribute('y',-rr*1.4);lid.setAttribute('width',rr*1.1);lid.setAttribute('height',rr*.4);lid.setAttribute('rx',rr*.15);lid.setAttribute('fill','#fde047');
+      const tx=document.createElementNS(NS,'text');
+      tx.setAttribute('text-anchor','middle');tx.setAttribute('dominant-baseline','central');tx.setAttribute('font-size',cell*.3);
+      tx.setAttribute('font-weight','800');tx.setAttribute('fill','#fde047');tx.setAttribute('y',rr*.05);tx.textContent='+'+b.bonus;
+      g.append(lid,can,tx);svg.appendChild(g);
     }
     if(b.c2){
       const inner=document.createElementNS(NS,'path');
@@ -832,7 +841,7 @@ function renderInfo(){
     bombEl.classList.toggle('hot',n<=3);
   }
   const left=lim()-moves,bn=bonusNow();
-  $('info').textContent=`Zetten: ${moves} / ${lim()}`+(bn?` (+${bn} ⭐)`:'')+`  ·  Richtlijn: ${par}`;
+  $('info').textContent=`Zetten: ${moves} / ${lim()}`+(bn?` (+${bn})`:'')+`  ·  Richtlijn: ${par}`;
   $('info').classList.toggle('low',left<=3);
 }
 function load(l){
@@ -866,7 +875,11 @@ function move(i,d){
   moves++;
   if(bombCargo()&&!vBefore&&vaultOpenArr(L,state)[0])openMove=moves;   // kluis net open: nu begint de lont
   paint();
-  if(r.out&&L.blocks[i].bonus){const f=$('info');f.classList.remove('bump');void f.offsetWidth;f.classList.add('bump')}
+  if(r.out&&L.blocks[i].bonus){
+    const f=$('info');f.classList.remove('bump');void f.offsetWidth;f.classList.add('bump');
+    const q=document.createElement('div'),rc=f.getBoundingClientRect();q.className='plus';q.textContent='+'+L.blocks[i].bonus+' zetten';
+    q.style.left=(rc.right+8)+'px';q.style.top=(rc.top-4)+'px';document.body.appendChild(q);setTimeout(()=>q.remove(),1300);
+  }
   if(state.every(s=>s.out))setTimeout(win,400);
   else if(!checkBoom()&&moves>=lim())lose('😵 Geen zetten meer','Probeer het nog eens.');
 }
