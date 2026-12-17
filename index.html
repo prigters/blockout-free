@@ -627,6 +627,33 @@ function gen(l){
 }
 // Dynamiet vanaf level 35 (gemiddeld: om de andere keer, moeilijk: altijd). De lont wordt uit de
 // bekende oplossing afgeleid, dus het level blijft winbaar: lont = zet waarop de bom eruit gaat + speling.
+// Hoeveel zetten heeft elk blok minimaal nodig om als eerste van het bord te gaan? (breedte-eerst, begrensd)
+function exitDepths(L,st,cap,ms){
+  const n=st.length,dep=new Array(n).fill(0),t0=performance.now();
+  dep.goal=new Array(n).fill(null);
+  const seen=new Set([key(st)]);
+  let q=[st],depth=0;
+  while(q.length&&depth<40){
+    depth++;const nq=[];
+    for(const cs of q){
+      const occ=stamp(L,cs);
+      for(let i=0;i<n;i++){
+        if(cs[i].out||(occ.hid&&occ.hid[i]))continue;
+        for(let d=0;d<4;d++){
+          const r=slideOcc(L,cs,i,d,occ);
+          if(!r)continue;
+          const ns=cs.slice();ns[i]={x:r.x,y:r.y,out:r.out,l:r.l};
+          if(r.out&&!dep[i]){dep[i]=depth;dep.goal[i]=ns}
+          const k=key(ns);if(seen.has(k))continue;
+          seen.add(k);nq.push(ns);
+          if(seen.size>cap||performance.now()-t0>ms)return dep;
+        }
+      }
+    }
+    q=nq;
+  }
+  return dep;
+}
 function addBomb(best,l,P){
   if(l<35||P.d===0||(P.d===1&&l%2===0)||!best.sol||best.sol.length<4)return;
   const {L,st,sol}=best;
@@ -657,6 +684,18 @@ function addBomb(best,l,P){
     j=cargoC[ri(cargoC.length)];
     L.bomb={i:j,fuse:exitAt[j]-openStep+slack};
     return;
+  }
+  // Uitdaging: de lont is maar een paar zetten langer dan de snelste manier om de bom eruit te krijgen,
+  // dus je moet het blok met de bom vroeg vrijspelen.
+  const dep=exitDepths(L,st,40000,600);
+  const hard=dep.map((m,i)=>m>=4&&m<=Math.max(5,Math.round(sol.length*.55))&&!isCargo(i)?i:-1).filter(i=>i>=0);
+  // een kandidaat is goed als het level vanaf de stand waarin de bom net weg is, nog op te lossen is
+  hard.sort(()=>rng()-.5);
+  for(const jj of hard.slice(0,3)){
+    if(solveAny(L,dep.goal[jj],700)){
+      L.bomb={i:jj,fuse:dep[jj]+(P.d===2?1:2)};
+      return;
+    }
   }
   if(!cand.length)return;
   j=cand[ri(cand.length)];
