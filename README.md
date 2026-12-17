@@ -37,7 +37,7 @@ Open `index.html` in een browser (desktop of mobiel).
 ## Vooraf gegenereerde levels
 
 De levels staan in `levels/pack-VVVV-TTTT.json` (50 per pakket) met een `levels/index.json`. De game laadt
-daaruit (±10 ms) en genereert alleen nog zelf als een level niet in een pakket zit (bijvoorbeeld voorbij het laatste pakket).
+daaruit (±10 ms) Voorbij het laatste pakket (nu level 250) toont de game "Nieuwe levels komen eraan". Lukt het ophalen van de pakketten niet (bijvoorbeeld via file://), dan genereert de game zelf.
 
 Nieuwe pakketten maken (Playwright met Chromium nodig):
 

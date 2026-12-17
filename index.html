@@ -64,9 +64,11 @@ button.ghost{background:#2c3263}
 .bomb circle.bc{fill:#1f2937;stroke:#f59e0b}
 .bomb.hot circle.bc{fill:#7f1d1d;stroke:#ef4444}
 .bomb text{fill:#fff;font-weight:800;pointer-events:none}
-#win,#lose{position:fixed;inset:0;background:rgba(10,12,30,.85);display:none;flex-direction:column;align-items:center;justify-content:center;gap:16px;text-align:center}
+#win,#lose,#soon{position:fixed;inset:0;background:rgba(10,12,30,.85);display:none;flex-direction:column;align-items:center;justify-content:center;gap:16px;text-align:center}
 #lose{background:rgba(30,10,14,.85)}
-#win.show,#lose.show{display:flex}
+#win.show,#lose.show,#soon.show{display:flex}
+#soon h2{font-size:30px;margin:0}
+#soon .big{font-size:56px}
 #win h2{font-size:34px;margin:0}
 #lose h2{font-size:30px;margin:0}
 </style>
@@ -86,6 +88,7 @@ button.ghost{background:#2c3263}
 </footer>
 <button id="resetProg">Voortgang wissen</button>
 <div id="win"><h2>🎉 Level gehaald!</h2><div id="winStars"></div><div id="winInfo"></div><button id="next">Volgend level</button></div>
+<div id="soon"><div class="big">🚧</div><h2>Nieuwe levels komen eraan</h2><div id="soonTxt"></div><button id="soonBack">Terug naar het laatste level</button></div>
 <div id="confirm"><h2>Voortgang wissen?</h2><div id="confirmTxt"></div><div class="btns"><button id="cancelReset" class="ghost">Annuleer</button><button id="doReset" class="danger">Ja, wissen</button></div></div>
 <div id="lose"><h2 id="loseTitle">😵 Geen zetten meer</h2><div id="loseTxt">Probeer het nog eens.</div><button id="retry">⟲ Opnieuw</button></div>
 
@@ -892,7 +895,8 @@ let packIdx=null;const packCache={};let loadSeq=0;
 async function fromPack(l){
   try{
     if(!packIdx){const r=await fetch('levels/index.json');packIdx=r.ok?await r.json():[]}
-    const p=packIdx.find(p=>l>=p.from&&l<=p.to);if(!p)return null;
+    const p=packIdx.find(p=>l>=p.from&&l<=p.to);
+    if(!p)return packIdx.length&&l>Math.max(...packIdx.map(p=>p.to))?'soon':null;   // voorbij het laatste pakket: binnenkort meer
     if(!packCache[p.file]){const r=await fetch('levels/'+p.file);if(!r.ok)return null;packCache[p.file]=await r.json()}
     const d=packCache[p.file].levels[l];if(!d)return null;
     const L={W:d.W,H:d.H,walls:Uint8Array.from(d.walls,ch=>ch==='#'?255:0),tmpl:d.tmpl,twin:!!d.twin,
@@ -905,11 +909,19 @@ function load(l){
   level=Math.max(1,l);localStorage.setItem('so-level',level);
   showLvl();
   const my=++loadSeq;
-  $('win').classList.remove('show');$('lose').classList.remove('show');
+  $('win').classList.remove('show');$('lose').classList.remove('show');$('soon').classList.remove('show');
   $('info').textContent='Bezig met laden…';
   (async()=>{
     let g=await fromPack(level);
     if(my!==loadSeq)return;
+    if(g==='soon'){
+      const last=Math.max(...packIdx.map(p=>p.to));
+      $('soonTxt').textContent=`Je bent door alle ${last} levels heen. Er komen binnenkort nieuwe levels bij!`;
+      $('soonBack').dataset.lvl=last;
+      $('info').textContent='Nieuwe levels komen eraan';
+      $('soon').classList.add('show');
+      return;
+    }
     if(!g){await new Promise(r=>setTimeout(r,20));if(my!==loadSeq)return;g=gen(level)}
     L=g.L;start=g.st;par=g.par;
     const dd=difficulty(level);
@@ -1020,6 +1032,7 @@ $('doReset').onclick=()=>{
 $('restart').onclick=reset;
 $('hint').onclick=hint;
 $('next').onclick=()=>load(level+1);
+$('soonBack').onclick=()=>load(+$('soonBack').dataset.lvl||1);
 $('prev').onclick=()=>load(level-1);
 $('nextL').onclick=()=>{if(level<(+localStorage.getItem('so-max')||1))load(level+1)};
 addEventListener('resize',()=>{if(L){build();paint()}});
