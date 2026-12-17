@@ -294,7 +294,7 @@ function solveBomb(L,st,done,ms=400){
   const t0=performance.now(),k0=key(st);
   const prev=new Map([[k0,null]]),goals=[];
   let q=[{st,k:k0}],depth=0;
-  while(q.length&&depth<R&&goals.length<6&&performance.now()-t0<ms*.5&&prev.size<30000){
+  while(q.length&&depth<R&&goals.length<6&&performance.now()-t0<ms*.75&&prev.size<150000){
     depth++;const nq=[];
     for(const {st:cs,k} of q){
       const occ=stamp(L,cs);
@@ -339,17 +339,20 @@ function difficulty(l){return l<=4?0:l<=10?1:DIFF_CYCLE[(l-11)%DIFF_CYCLE.length
 function params(l){
   const P=baseParams(l),d=difficulty(l);
   P.d=d;P.hard=d===2;
+  // grotere borden met kleinere blokjes naarmate je verder komt
+  const grow=l>=60?2:l>=25?1:0;
+  P.grow=grow;P.W=Math.min(P.W+grow,10);P.H=Math.min(P.H+grow,12);P.n=Math.min(P.n+grow,14);
   if(l>10){
     if(d===0){P.n=Math.max(3,Math.round(P.n*0.55));P.tier=Math.min(P.tier,1);P.multi=false;P.budget=Math.round(P.budget*0.6)}
     if(d===1)P.n=Math.max(4,Math.round(P.n*0.8));
-    if(d===2){P.n=Math.min(12,P.n+1);P.budget=Math.max(P.budget,1300)}
+    if(d===2){P.n=Math.min(14,P.n+1);P.budget=Math.max(P.budget,1300)}
     // tweelingborden: twee borden in één level, ijspoorten tellen over beide borden
     P.twin=l>=30&&(d===2||(d===1&&l>=50&&l%2===0));
     if(P.twin){
       P.n=Math.max(P.n,6);P.budget=600;
-      P.W=Math.min(P.W,7);
-      const hh=Math.max(3,Math.min(5,Math.round(P.H*0.55)));
-      P.H1=hh;P.H2=Math.min(5,hh+(l%2));
+      P.W=Math.min(P.W,7+grow);
+      const hh=Math.max(3,Math.min(5+Math.min(grow,1),Math.round(P.H*0.55)));
+      P.H1=hh;P.H2=Math.min(5+Math.min(grow,1),hh+(l%2));
       P.H=P.H1+1+P.H2;P.tier=Math.max(P.tier,2);P.multi=true;
     }
   }
