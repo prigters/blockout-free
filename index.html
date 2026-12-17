@@ -45,6 +45,9 @@ button{font:inherit;font-weight:700;color:#fff;background:#4c56b8;border:0;borde
 button:active{transform:scale(.96)}
 button:disabled{opacity:.4}
 button.ghost{background:#2c3263}
+.bomb circle.bc{fill:#1f2937;stroke:#f59e0b}
+.bomb.hot circle.bc{fill:#7f1d1d;stroke:#ef4444}
+.bomb text{fill:#fff;font-weight:800;pointer-events:none}
 #win,#lose{position:fixed;inset:0;background:rgba(10,12,30,.85);display:none;flex-direction:column;align-items:center;justify-content:center;gap:16px;text-align:center}
 #lose{background:rgba(30,10,14,.85)}
 #win.show,#lose.show{display:flex}
@@ -68,7 +71,7 @@ button.ghost{background:#2c3263}
 <button id="resetProg">Voortgang wissen</button>
 <div id="win"><h2>🎉 Level gehaald!</h2><div id="winInfo"></div><button id="next">Volgend level</button></div>
 <div id="confirm"><h2>Voortgang wissen?</h2><div id="confirmTxt"></div><div class="btns"><button id="cancelReset" class="ghost">Annuleer</button><button id="doReset" class="danger">Ja, wissen</button></div></div>
-<div id="lose"><h2>😵 Geen zetten meer</h2><div>Probeer het nog eens.</div><button id="retry">⟲ Opnieuw</button></div>
+<div id="lose"><h2 id="loseTitle">😵 Geen zetten meer</h2><div id="loseTxt">Probeer het nog eens.</div><button id="retry">⟲ Opnieuw</button></div>
 
 <script>
 /* Regels: sleep een blok in een richting. Het schuift tot het een muur of ander blok raakt.
@@ -224,6 +227,42 @@ function solveBest(L,start,cap,ms){
       }
     }
   }
+}
+// met dynamiet: eerst de bom op tijd door zijn poort (breedte-eerst, binnen de resterende zetten),
+// daarna de rest afmaken. 'done' = al gedane zetten (een hint telt ook als zet).
+function solveBomb(L,st,done,ms=400){
+  const b=L.bomb;
+  if(!b||st[b.i].out)return solveAny(L,st,ms);
+  const R=b.fuse-done;
+  if(R<=0)return null;
+  const t0=performance.now(),k0=key(st);
+  const prev=new Map([[k0,null]]),goals=[];
+  let q=[{st,k:k0}],depth=0;
+  while(q.length&&depth<R&&goals.length<6&&performance.now()-t0<ms*.5&&prev.size<30000){
+    depth++;const nq=[];
+    for(const {st:cs,k} of q){
+      const occ=stamp(L,cs);
+      for(let i=0;i<cs.length;i++){
+        if(cs[i].out)continue;
+        for(let d=0;d<4;d++){
+          const r=slideOcc(L,cs,i,d,occ);
+          if(!r)continue;
+          const ns=cs.slice();ns[i]={x:r.x,y:r.y,out:r.out};
+          const nk=key(ns);
+          if(prev.has(nk))continue;
+          prev.set(nk,{k,i,d});
+          if(ns[b.i].out)goals.push({st:ns,k:nk});else nq.push({st:ns,k:nk});
+        }
+      }
+    }
+    q=nq;
+  }
+  const path=k=>{const p=[];let c=k;while(prev.get(c)){const e=prev.get(c);p.push([e.i,e.d]);c=e.k}return p.reverse()};
+  for(const g of goals){
+    const rest=g.st.every(x=>x.out)?[]:solveAny(L,g.st,ms*.4);
+    if(rest)return path(g.k).concat(rest);
+  }
+  return null;
 }
 const solveAny=(L,st,ms=250)=>solve(L,st,6000,ms*.4)||solveBest(L,st,80000,ms);
 
@@ -456,19 +495,39 @@ function gen(l){
     if(!g)continue;
     const sol=g.sol||solveAny(g.L,g.st,P.hard?400:250);
     if(!sol||sol.length<Math.min(g.st.length,P.n))continue;
-    if(!best||Math.abs(sol.length-target)<Math.abs(best.par-target))best={L:g.L,st:g.st,par:sol.length};
+    if(!best||Math.abs(sol.length-target)<Math.abs(best.par-target))best={L:g.L,st:g.st,par:sol.length,sol};
     if(sol.length>=target&&sol.length<=target+2)break;
   }
   if(!best){
     const L={W:4,H:4,walls:new Uint8Array(16),tmpl:'rect',blocks:[{cells:[[0,0]],w:1,h:1,c:COLORS[0]}],gates:[{c:COLORS[0],side:1,p:0,len:1}]};
-    best={L,st:[{x:0,y:0,out:false}],par:1};
+    best={L,st:[{x:0,y:0,out:false}],par:1,sol:[[0,1]]};
   }
+  addBomb(best,l,P);
   return best;
+}
+// Dynamiet vanaf level 35 (gemiddeld: om de andere keer, moeilijk: altijd). De lont wordt uit de
+// bekende oplossing afgeleid, dus het level blijft winbaar: lont = zet waarop de bom eruit gaat + speling.
+function addBomb(best,l,P){
+  if(l<35||P.d===0||(P.d===1&&l%2===0)||!best.sol||best.sol.length<4)return;
+  const {L,st,sol}=best;
+  let s=st.map(x=>({...x}));const exitAt=new Array(L.blocks.length).fill(0);
+  for(let k=0;k<sol.length;k++){
+    const [i,d]=sol[k],r=slide(L,s,i,d);
+    if(!r)return;
+    s[i]={x:r.x,y:r.y,out:r.out};if(r.out)exitAt[i]=k+1;
+  }
+  const lo=Math.max(3,Math.ceil(sol.length*0.3)),hi=Math.ceil(sol.length*0.8);
+  let cand=exitAt.map((e,i)=>e>=lo&&e<=hi?i:-1).filter(i=>i>=0);
+  if(!cand.length)cand=exitAt.map((e,i)=>e>=3?i:-1).filter(i=>i>=0);
+  if(!cand.length)return;
+  seed=l*104729+5;
+  const j=cand[ri(cand.length)];
+  L.bomb={i:j,fuse:exitAt[j]+(P.d===2?3:5)};
 }
 
 /* ---------- UI ---------- */
 let level=+localStorage.getItem('so-level')||1;
-let L,state,start,par,maxMoves,hist,moves,els=[],gateEls=[],cell,hintEl=null;
+let L,state,start,par,maxMoves,hist,moves,els=[],gateEls=[],cell,hintEl=null,bombEl=null,exploded=false;
 const $=id=>document.getElementById(id);
 const board=$('board');
 
@@ -481,7 +540,7 @@ function sizeCell(){
 }
 function build(){
   sizeCell();
-  board.innerHTML='';els=[];gateEls=[];
+  board.innerHTML='';els=[];gateEls=[];bombEl=null;
   board.style.width=L.W*cell+'px';board.style.height=L.H*cell+'px';
   board.style.setProperty('--cs',cell+'px');
   for(let y=0;y<L.H;y++)for(let x=0;x<L.W;x++){
@@ -532,6 +591,22 @@ function build(){
         svg.appendChild(t);
       }
     });
+    if(L.bomb&&L.bomb.i===i){
+      const [bx,by]=b.cells[b.cells.length-1];
+      const g=document.createElementNS(NS,'g');g.setAttribute('class','bomb');
+      g.setAttribute('transform',`translate(${(bx+.74)*cell} ${(by+.27)*cell})`);
+      const rr=cell*.24;
+      const fuse=document.createElementNS(NS,'path');
+      fuse.setAttribute('d',`M0 ${-rr}Q${cell*.04} ${-rr-cell*.1} ${cell*.12} ${-rr-cell*.1}`);
+      fuse.setAttribute('stroke','#fbbf24');fuse.setAttribute('stroke-width','2.5');fuse.setAttribute('fill','none');fuse.setAttribute('stroke-linecap','round');
+      const spark=document.createElementNS(NS,'circle');
+      spark.setAttribute('cx',cell*.12);spark.setAttribute('cy',-rr-cell*.1);spark.setAttribute('r',cell*.05);spark.setAttribute('fill','#f97316');
+      const c=document.createElementNS(NS,'circle');c.setAttribute('class','bc');c.setAttribute('r',rr);c.setAttribute('stroke-width','2.5');
+      const t=document.createElementNS(NS,'text');t.setAttribute('class','bt');t.setAttribute('text-anchor','middle');
+      t.setAttribute('dominant-baseline','central');t.setAttribute('font-size',cell*.27);
+      g.append(fuse,spark,c,t);g.setAttribute('pointer-events','none');
+      svg.appendChild(g);e._bomb=g;bombEl=g;
+    }
     e.appendChild(svg);
     board.appendChild(e);els.push(e);
   });
@@ -558,9 +633,18 @@ function paint(){
   renderInfo();
 }
 // teller en knoppen; een hint kost 1 zet, en de zet die je daarna doet ook
+function bombLeft(){return L.bomb&&!state[L.bomb.i].out?L.bomb.fuse-moves:null}
 function renderInfo(){
-  $('undo').disabled=!hist.length||moves>=maxMoves;
-  $('hint').disabled=moves>=maxMoves-1;   // er moet nog ruimte zijn voor de hint én de zet
+  const bl=bombLeft(),prevS=hist[hist.length-1];
+  // Terug mag niet als de bom daardoor weer op het bord komt terwijl de lont al op is
+  const undoBoom=L.bomb&&prevS&&!prevS[L.bomb.i].out&&state[L.bomb.i].out&&L.bomb.fuse-moves<=0;
+  $('undo').disabled=!hist.length||moves>=maxMoves||exploded||undoBoom;
+  $('hint').disabled=moves>=maxMoves-1||exploded||(bl!==null&&bl<=1);   // ruimte voor de hint én de zet
+  if(bombEl){
+    const n=Math.max(0,L.bomb.fuse-moves);
+    bombEl.querySelector('.bt').textContent=n;
+    bombEl.classList.toggle('hot',n<=3);
+  }
   const left=maxMoves-moves;
   $('info').textContent=`Zetten: ${moves} / ${maxMoves}  ·  Richtlijn: ${par}`;
   $('info').classList.toggle('low',left<=3);
@@ -576,18 +660,18 @@ function load(l){
     L=g.L;start=g.st;par=g.par;
     const dd=difficulty(level);
     $('tag').className='d'+dd;
-    $('tag').textContent=[DIFF_NAME[dd],L.twin?'Tweelingbord':'',L.gates.some(x=>x.lock)?'IJspoort':''].filter(Boolean).join(' · ');
+    $('tag').textContent=[DIFF_NAME[dd],L.twin?'Tweelingbord':'',L.gates.some(x=>x.lock)?'IJspoort':'',L.bomb?'Dynamiet':''].filter(Boolean).join(' · ');
     maxMoves=par+Math.max(3,Math.ceil(par*0.5));
     reset();
   },20);
 }
 function reset(){
-  state=start.map(s=>({...s}));hist=[];moves=0;
+  state=start.map(s=>({...s}));hist=[];moves=0;exploded=false;
   $('lose').classList.remove('show');$('win').classList.remove('show');
   build();paint();
 }
 function move(i,d){
-  if(state[i].out||moves>=maxMoves)return;
+  if(state[i].out||moves>=maxMoves||exploded)return;
   const r=slide(L,state,i,d);
   if(!r)return;
   hist.push(state.map(s=>({...s})));
@@ -595,7 +679,18 @@ function move(i,d){
   moves++;
   paint();
   if(state.every(s=>s.out))setTimeout(win,400);
-  else if(moves>=maxMoves)setTimeout(()=>$('lose').classList.add('show'),400);
+  else if(!checkBoom()&&moves>=maxMoves)lose('😵 Geen zetten meer','Probeer het nog eens.');
+}
+function lose(title,txt){
+  $('loseTitle').textContent=title;$('loseTxt').textContent=txt;
+  setTimeout(()=>$('lose').classList.add('show'),400);
+}
+// bom nog op het bord en de lont is op: ontploft
+function checkBoom(){
+  if(!L.bomb||state[L.bomb.i].out||L.bomb.fuse-moves>0)return false;
+  exploded=true;renderInfo();
+  lose('💥 Dynamiet ontploft','Het dynamiet moest op tijd door zijn poort.');
+  return true;
 }
 function win(){
   $('winInfo').textContent=`${moves} zetten (richtlijn ${par})`+(moves<=par?' ⭐ Perfect!':'');
@@ -607,7 +702,7 @@ function clearHint(){if(hintEl){hintEl.classList.remove('hint');const f=hintEl.q
 function hint(){
   if(hintEl)return;                      // deze hint staat er al: gratis opnieuw bekijken is niet nodig
   if(moves>=maxMoves-1)return;
-  const sol=solveAny(L,state,1500);
+  const sol=solveBomb(L,state,moves+1,1500);   // de hint kost zelf ook een zet
   if(!sol||!sol.length)return;
   const [i,d]=sol[0];
   moves++;renderInfo();                  // de hint zelf kost 1 zet
@@ -638,7 +733,7 @@ addEventListener('keydown',e=>{
 });
 
 // terug zet het bord terug, maar geeft de zet niet terug
-$('undo').onclick=()=>{if(hist.length&&moves<maxMoves){state=hist.pop();paint()}};
+$('undo').onclick=()=>{if(!$('undo').disabled){state=hist.pop();paint()}};
 $('retry').onclick=reset;
 // voortgang wissen: eerst bevestigen, dan terug naar level 1
 $('resetProg').onclick=()=>{

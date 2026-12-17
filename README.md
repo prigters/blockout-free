@@ -16,6 +16,7 @@ Open `index.html` in een browser (desktop of mobiel).
 - Vanaf level 11 wisselen de levels vast af: 3× makkelijk, 3× gemiddeld, 2× moeilijk (met label boven het bord)
 - Vanaf level 30: **tweelingborden** — twee borden in één level; ijspoorten tellen over beide borden samen af
 - Vanaf 20: **ijspoorten** — een poort met een nummer blijft dicht; het nummer daalt met elk blok dat je van het bord haalt en bij 0 gaat de poort open
+- Vanaf level 35: **dynamiet** — een blok met een afteltal; het telt af per zet (een hint telt ook) en het blok moet op tijd door zijn poort, anders ontploft het en heb je verloren
 - 45+: moeilijke levels met 9 tot 12 blokken, grotere borden en meer muren
 
 ## Functies
