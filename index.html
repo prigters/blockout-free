@@ -128,7 +128,7 @@ function stamp(L,st){
   let openV=null;
   if(V&&V.length){
     const cnt={};
-    for(let j=0;j<st.length;j++)if(st[j].out)cnt[L.blocks[j].c]=(cnt[L.blocks[j].c]||0)+1;
+    for(let j=0;j<st.length;j++)if(st[j].out){const fc=L.blocks[j].c2||L.blocks[j].c;cnt[fc]=(cnt[fc]||0)+1}
     openV=V.map(v=>(cnt[v.c]||0)>=v.n);
     occ.hid=new Uint8Array(st.length);
     V.forEach((v,k)=>{
@@ -147,7 +147,8 @@ function stamp(L,st){
 function slideOcc(L,st,i,d,occ){
   const b=L.blocks[i],cells=b.cells,[dx,dy]=DIRS[d],W=L.W,H=L.H;
   let x=st[i].x,y=st[i].y,steps=0;
-  const stop=()=>steps?{x,y,out:false,steps}:null;
+  const lay=st[i].l?1:0,col=lay&&b.c2?b.c2:b.c;   // tweekleurig blok: eerst buitenste, dan binnenste kleur
+  const stop=()=>steps?{x,y,out:false,steps,l:lay}:null;
   for(;;){
     const nx=x+dx,ny=y+dy;
     let out=false;
@@ -159,9 +160,11 @@ function slideOcc(L,st,i,d,occ){
     }
     if(out){
       // alle cellen moeten binnen één poort van deze kleur en kant passen
-      const ok=L.gates.some(g=>g.c===b.c&&g.side===d&&(g.lock||0)<=occ.outs&&cells.every(([cx,cy])=>{
+      const ok=L.gates.some(g=>g.c===col&&g.side===d&&(g.lock||0)<=occ.outs&&cells.every(([cx,cy])=>{
         const c=d%2===0?nx+cx:ny+cy;return c>=g.p&&c<g.p+g.len}));
       if(!ok)return stop();
+      // buitenste laag: het blok verliest zijn schil bij de poort en blijft liggen in de binnenste kleur
+      if(b.c2&&!lay)return{x,y,out:false,steps,l:1};
       // rest van het blok moet er ook ongehinderd uit kunnen
       let ex=nx,ey=ny;
       for(;;){
@@ -173,7 +176,7 @@ function slideOcc(L,st,i,d,occ){
           const o=occ[Y*W+X];
           if(o&&o!==i+1)return stop();
         }
-        if(all)return{x,y,out:true,steps:steps+1};
+        if(all)return{x,y,out:true,steps:steps+1,l:lay};
         ex+=dx;ey+=dy;
       }
     }
@@ -185,7 +188,7 @@ const slide=(L,st,i,d)=>{
   if(occ.hid&&occ.hid[i])return null;      // blok zit nog in een gesloten kluis
   return slideOcc(L,st,i,d,occ);
 };
-const key=st=>st.map(b=>b.out?'o':String.fromCharCode(48+b.y*10+b.x)).join('');
+const key=st=>st.map(b=>b.out?'o':String.fromCharCode(48+b.y*10+b.x)+(b.l?'!':'')).join('');
 
 function solve(L,start,cap,ms){
   if(start.every(b=>b.out))return[];
@@ -202,7 +205,7 @@ function solve(L,start,cap,ms){
         for(let d=0;d<4;d++){
           const r=slideOcc(L,st,i,d,occ);
           if(!r)continue;
-          const ns=st.slice();ns[i]={x:r.x,y:r.y,out:r.out};
+          const ns=st.slice();ns[i]={x:r.x,y:r.y,out:r.out,l:r.l};
           const nk=key(ns);
           if(prev.has(nk))continue;
           prev.set(nk,{k,i,d});
@@ -238,7 +241,7 @@ function solveBest(L,start,cap,ms){
       for(let d=0;d<4;d++){
         const m=slideOcc(L,st,i,d,occ);
         if(!m)continue;
-        const ns=st.slice();ns[i]={x:m.x,y:m.y,out:m.out};
+        const ns=st.slice();ns[i]={x:m.x,y:m.y,out:m.out,l:m.l};
         const nk=key(ns);
         if(prev.has(nk))continue;
         prev.set(nk,{k,i,d});
@@ -261,6 +264,17 @@ function solveBomb(L,st,done,ms=400){
   if(!b||st[b.i].out)return solveAny(L,st,ms);
   const R=b.fuse-done;
   if(R<=0)return null;
+  // eerst een gewone oplossing proberen; gaat de bom daarin op tijd weg, dan is die goed
+  const any=solveAny(L,st,ms*.5);
+  if(any){
+    let s2=st.map(x=>({...x}));
+    for(let k=0;k<any.length;k++){
+      const [i,d]=any[k],r=slide(L,s2,i,d);
+      if(!r)break;
+      s2[i]={x:r.x,y:r.y,out:r.out,l:r.l};
+      if(i===b.i&&r.out){if(k+1<=R)return any;break}
+    }
+  }
   const t0=performance.now(),k0=key(st);
   const prev=new Map([[k0,null]]),goals=[];
   let q=[{st,k:k0}],depth=0;
@@ -273,7 +287,7 @@ function solveBomb(L,st,done,ms=400){
         for(let d=0;d<4;d++){
           const r=slideOcc(L,cs,i,d,occ);
           if(!r)continue;
-          const ns=cs.slice();ns[i]={x:r.x,y:r.y,out:r.out};
+          const ns=cs.slice();ns[i]={x:r.x,y:r.y,out:r.out,l:r.l};
           const nk=key(ns);
           if(prev.has(nk))continue;
           prev.set(nk,{k,i,d});
@@ -485,6 +499,18 @@ function buildBoard(P,W,h,nb,colors,sides,tmpl,wantVault){
       }
     }
   }
+  // tweekleurige blokken: door de poort van de buitenste kleur verlies je de schil, daarna moet het binnenste blok nog weg
+  if(!vres&&P.layers){
+    const idx=blocks.map((_,i)=>i).sort(()=>rng()-.5);
+    let made=0;
+    for(const i of idx){
+      if(made>=P.layers)break;
+      const b=blocks[i];
+      const opts=gates.filter(g=>g.c!==b.c&&(g.side%2===1?b.h:b.w)<=g.len);
+      if(!opts.length)continue;
+      b.c2=pick(opts).c;made++;
+    }
+  }
   return{walls,blocks,st,gates,vault:vres};
 }
 // ijspoorten: gaan pas open als genoeg blokken (over alle borden samen) van het bord zijn
@@ -504,6 +530,7 @@ function wantVault(l,P){return l>=55&&P.d===1&&!P.twin&&P.W>=5&&P.H>=5&&l%2===1}
 function tryGen(l){
   const P=params(l);
   const {W,n}=P;
+  P.layers=wantVault(l,P)||l<40||P.d===0?0:(l<70||P.twin?1:2);
   const all=COLORS.slice().sort(()=>rng()-.5);
   if(!P.twin){
     const nCol=P.multi?Math.max(3,Math.ceil(n*0.65)):n;
@@ -590,7 +617,7 @@ function addBomb(best,l,P){
   for(let k=0;k<sol.length;k++){
     const [i,d]=sol[k],r=slide(L,s,i,d);
     if(!r)return;
-    s[i]={x:r.x,y:r.y,out:r.out};if(r.out)exitAt[i]=k+1;
+    s[i]={x:r.x,y:r.y,out:r.out,l:r.l};if(r.out)exitAt[i]=k+1;
   }
   const lo=Math.max(3,Math.ceil(sol.length*0.3)),hi=Math.ceil(sol.length*0.8);
   const free=i=>L.blocks[i].vault===undefined;
@@ -665,6 +692,14 @@ function build(){
     path.setAttribute('fill',b.c);path.setAttribute('stroke',shade(b.c,.5));
     path.setAttribute('stroke-width','2.5');path.setAttribute('stroke-linejoin','round');
     svg.appendChild(path);
+    e._shape=path;
+    if(b.c2){
+      const inner=document.createElementNS(NS,'path');
+      inner.setAttribute('d',piecePath(b.cells,cell,m+cell*.24,r*.6));
+      inner.setAttribute('fill',b.c2);inner.setAttribute('stroke',shade(b.c2,.5));inner.setAttribute('stroke-width','2');
+      inner.setAttribute('stroke-linejoin','round');inner.setAttribute('pointer-events','none');
+      svg.appendChild(inner);e._inner=inner;
+    }
     b.cells.forEach(([cx,cy],k)=>{
       const x=(cx+.5)*cell,y=(cy+.5)*cell;
       if(k===0){
@@ -701,11 +736,17 @@ function paint(){
     if(s.out&&s.d!==undefined){x+=DIRS[s.d][0]*.8;y+=DIRS[s.d][1]*.8}
     e.style.left=x*cell+'px';e.style.top=y*cell+'px';
     e.classList.toggle('out',s.out);
+    const bk=L.blocks[i];
+    if(bk.c2){   // schil eraf: het binnenste blok blijft over
+      const c=s.l?bk.c2:bk.c;
+      e._shape.setAttribute('fill',c);e._shape.setAttribute('stroke',shade(c,.5));
+      e._inner.style.display=s.l?'none':'';
+    }
   });
   const outs=state.filter(s=>s.out).length;
   // kluizen: getal telt af per weggespeeld blok van die kleur; open = blokken erin worden zichtbaar
   const openV=vaultEls.map(({e,b,v})=>{
-    const n=state.filter((s,i)=>s.out&&L.blocks[i].c===v.c).length;
+    const n=state.filter((s,i)=>s.out&&(L.blocks[i].c2||L.blocks[i].c)===v.c).length;
     const left=Math.max(0,v.n-n);
     b.textContent=left;e.classList.toggle('open',left===0);
     return left===0;
@@ -751,7 +792,7 @@ function load(l){
     L=g.L;start=g.st;par=g.par;
     const dd=difficulty(level);
     $('tag').className='d'+dd;
-    $('tag').textContent=[DIFF_NAME[dd],L.twin?'Tweelingbord':'',L.gates.some(x=>x.lock)?'IJspoort':'',L.bomb?'Dynamiet':'',(L.vaults||[]).length?'Kluis':''].filter(Boolean).join(' · ');
+    $('tag').textContent=[DIFF_NAME[dd],L.twin?'Tweelingbord':'',L.gates.some(x=>x.lock)?'IJspoort':'',L.bomb?'Dynamiet':'',(L.vaults||[]).length?'Kluis':'',L.blocks.some(b=>b.c2)?'Tweekleurig':''].filter(Boolean).join(' · ');
     maxMoves=par+Math.max(3,Math.ceil(par*0.5));
     reset();
   },20);
@@ -766,7 +807,7 @@ function move(i,d){
   const r=slide(L,state,i,d);
   if(!r)return;
   hist.push(state.map(s=>({...s})));
-  state[i]={x:r.x,y:r.y,out:r.out,d:r.out?d:undefined};
+  state[i]={x:r.x,y:r.y,out:r.out,l:r.l,d:r.out?d:undefined};
   moves++;
   paint();
   if(state.every(s=>s.out))setTimeout(win,400);
