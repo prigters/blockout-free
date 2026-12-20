@@ -5,6 +5,7 @@ Gratis blokkenpuzzel in de stijl van "Block Out!" (kleur-sorteer/schuifpuzzel). 
 Open `index.html` in een browser (desktop of mobiel).
 
 ## Regels
+- **Moeilijkheidslabel**: volgt de echte moeilijkheid van het level (lengte oplossing, aantal blokken, speciale onderdelen), niet alleen de plek in de cyclus.
 - **Sterren**: elk level levert 1-3 sterren op (3 = binnen de richtlijn); de beste score wordt bewaard en staat bij het levelnummer.
 - **Bonusstenen** (vanaf level 20, bonusbusje "+2" op het blok): als zo een blok van het bord gaat, krijg je 2 (moeilijk: 3) extra zetten.
 - **Dynamiet**: de lont is maar 1-2 zetten langer dan de snelste manier om het blok met de bom eruit te krijgen; je moet dat blok dus vroeg vrijspelen.

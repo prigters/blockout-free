@@ -339,6 +339,13 @@ function baseParams(l){
 const DIFF_CYCLE=[0,0,0,1,1,1,2,2];
 const DIFF_NAME=['Makkelijk','Gemiddeld','Moeilijk'];
 function difficulty(l){return l<=4?0:l<=10?1:DIFF_CYCLE[(l-11)%DIFF_CYCLE.length]}
+// Het label volgt de echte moeilijkheid van het level (lengte van de oplossing, aantal blokken en
+// speciale onderdelen) en niet meer alleen de plek in de makkelijk/gemiddeld/moeilijk-cyclus.
+function rateLevel(L,par){
+  const feat=(L.twin?1:0)+(L.gates.some(g=>g.lock)?1:0)+(L.bomb?1:0)+((L.vaults||[]).length?1:0)+(L.blocks.some(b=>b.c2)?1:0);
+  const s=par+L.blocks.length+6*feat;
+  return s<28?0:s<52?1:2;
+}
 function params(l){
   const P=baseParams(l),d=difficulty(l);
   P.d=d;P.hard=d===2;
@@ -924,7 +931,7 @@ function load(l){
     }
     if(!g){await new Promise(r=>setTimeout(r,20));if(my!==loadSeq)return;g=gen(level)}
     L=g.L;start=g.st;par=g.par;
-    const dd=difficulty(level);
+    const dd=rateLevel(L,par);
     $('tag').className='d'+dd;
     $('tag').textContent=[DIFF_NAME[dd],L.twin?'Tweelingbord':'',L.gates.some(x=>x.lock)?'IJspoort':'',L.bomb?'Dynamiet':'',(L.vaults||[]).length?'Kluis':'',L.blocks.some(b=>b.c2)?'Tweekleurig':'',L.blocks.some(b=>b.bonus)?'Bonus':''].filter(Boolean).join(' · ');
     maxMoves=par+Math.max(3,Math.ceil(par*0.5));
