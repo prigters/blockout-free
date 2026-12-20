@@ -26,7 +26,7 @@ h1{font-size:18px;margin:0}
 #info.bump{animation:bump .7s}
 @keyframes bump{0%{transform:scale(1);color:#fde047}30%{transform:scale(1.25);color:#fde047}100%{transform:scale(1)}}
 #info.low{color:#f87171;opacity:1;font-weight:700}
-#tag.d0{color:#86efac}#tag.d1{color:#fde68a}#tag.d2{color:#fca5a5}
+#tag.d0{color:#86efac}#tag.d1{color:#fde68a}#tag.d2{color:#fca5a5}#tag.d3{color:#f0abfc}
 #tag{white-space:nowrap;font-size:12px;font-weight:700;color:#fca5a5;height:16px;letter-spacing:.04em;text-transform:uppercase}
 #stage{flex:1;display:flex;align-items:center;justify-content:center;width:100%}
 #board{position:relative;box-sizing:content-box;border:8px solid #3a4080;border-radius:12px;background-color:#1f2347;touch-action:none}
@@ -337,14 +337,16 @@ function baseParams(l){
 }
 // ... en daarbovenop een vaste afwisseling: 3x makkelijk, 3x gemiddeld, 2x moeilijk (vanaf level 11)
 const DIFF_CYCLE=[0,0,0,1,1,1,2,2];
-const DIFF_NAME=['Makkelijk','Gemiddeld','Moeilijk'];
-function difficulty(l){return l<=4?0:l<=10?1:DIFF_CYCLE[(l-11)%DIFF_CYCLE.length]}
+// hoe verder, hoe minder makkelijke levels: vanaf level 200 geen makkelijke meer
+const DIFF_STAGES=[[45,DIFF_CYCLE],[80,[0,0,1,1,1,2,2,2]],[130,[0,1,1,2,2,2,2,2]],[200,[1,1,2,2,2,2,2,2]],[1e9,[1,2,2,2,2,2,2,2]]];
+const DIFF_NAME=['Makkelijk','Gemiddeld','Moeilijk','Expert'];
+function difficulty(l){if(l<=4)return 0;if(l<=10)return 1;const c=DIFF_STAGES.find(s=>l<s[0])[1];return c[(l-11)%c.length]}
 // Het label volgt de echte moeilijkheid van het level (lengte van de oplossing, aantal blokken en
 // speciale onderdelen) en niet meer alleen de plek in de makkelijk/gemiddeld/moeilijk-cyclus.
 function rateLevel(L,par){
   const feat=(L.twin?1:0)+(L.gates.some(g=>g.lock)?1:0)+(L.bomb?1:0)+((L.vaults||[]).length?1:0)+(L.blocks.some(b=>b.c2)?1:0);
   const s=par+L.blocks.length+6*feat;
-  return s<28?0:s<52?1:2;
+  return s<28?0:s<52?1:s<80?2:3;
 }
 function params(l){
   const P=baseParams(l),d=difficulty(l);
@@ -357,7 +359,10 @@ function params(l){
     if(d===1)P.n=Math.max(4,Math.round(P.n*0.8));
     if(d===2){P.n=Math.min(14,P.n+1);P.budget=Math.max(P.budget,1300)}
     // tweelingborden: twee borden in één level, ijspoorten tellen over beide borden
-    P.twin=l>=30&&(d===2||(d===1&&l>=50&&l%2===0));
+    // 'open' levels: een groot bord met losse blokken en geen speciale onderdelen, maar wel een lange oplossing
+    P.open=l>=30&&d>=1&&((l*2654435761>>>0)%100)<(l>=100?45:35);
+    P.twin=!P.open&&l>=30&&(d===2||(d===1&&l>=50&&l%2===0));
+    if(P.open){P.tmpl='rect';P.n=Math.min(14,P.n+1);P.multi=true}
     if(P.twin){
       P.n=Math.max(P.n,6);P.budget=600;
       P.W=Math.min(P.W,7+grow);
@@ -545,6 +550,7 @@ function buildBoard(P,W,h,nb,colors,sides,tmpl,wantVault){
 // ijspoorten: gaan pas open als genoeg blokken (over alle borden samen) van het bord zijn
 function setLocks(L,P,l,soft=0){
   L.gates.forEach(g=>delete g.lock);
+  if(P.open)return;
   let nLock=l>=70?3:l>=45?2:l>=20?1:0;
   if(P.d===0)nLock=0;else if(P.d===1)nLock=Math.min(nLock,1);
   if(P.twin)nLock=Math.max(nLock,2);
@@ -555,11 +561,11 @@ function setLocks(L,P,l,soft=0){
 }
 const TMPLS=['rect','stair','notch','bars','bars','stair'];
 // kluizen vanaf level 55: gemiddeld en moeilijk, op oneven levels
-function wantVault(l,P){return l>=55&&P.d===1&&!P.twin&&P.W>=5&&P.H>=5&&l%2===1}
+function wantVault(l,P){return l>=55&&P.d===1&&!P.twin&&!P.open&&P.W>=5&&P.H>=5&&l%2===1}
 function tryGen(l){
   const P=params(l);
   const {W,n}=P;
-  P.layers=wantVault(l,P)||l<40||P.d===0?0:(l<70||P.twin?1:2);
+  P.layers=wantVault(l,P)||P.open||l<40||P.d===0?0:(l<70||P.twin?1:2);
   const all=COLORS.slice().sort(()=>rng()-.5);
   if(!P.twin){
     const nCol=P.multi?Math.max(3,Math.ceil(n*0.65)):n;
@@ -619,7 +625,7 @@ function gen(l){
   seed=l*7919+13;
   const P=params(l);
   const extra=P.d===0?Math.min(Math.floor(l/8),4):P.d===1?Math.min(Math.floor(l/4),10):Math.min(Math.floor(l/3),18)+(l>=45?4:0);
-  const target=P.n+extra;
+  const target=P.n+extra+(P.open?7:0);
   let best=null;const t0=performance.now();
   for(let a=0;a<80;a++){
     if(best&&performance.now()-t0>P.budget)break;
@@ -668,7 +674,7 @@ function exitDepths(L,st,cap,ms){
   return dep;
 }
 function addBomb(best,l,P){
-  if(l<35||P.d===0||(P.d===1&&l%2===0)||!best.sol||best.sol.length<4)return;
+  if(P.open||l<35||P.d===0||(P.d===1&&l%2===0)||!best.sol||best.sol.length<4)return;
   const {L,st,sol}=best;
   let s=st.map(x=>({...x}));const exitAt=new Array(L.blocks.length).fill(0);
   for(let k=0;k<sol.length;k++){
@@ -716,7 +722,7 @@ function addBomb(best,l,P){
 }
 // bonusstenen (sterren): als zo'n blok van het bord gaat, krijg je er een paar zetten bij (bonusbusje, zoals de tijdbonus in het voorbeeld)
 function addStars(best,l,P){
-  if(l<20||P.d===0)return;
+  if(P.open||l<20||P.d===0)return;
   const {L}=best;
   seed=l*31337+7;
   const n=l<50?1:2;

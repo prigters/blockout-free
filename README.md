@@ -49,3 +49,9 @@ node tools/build-levels.js 201 300 100  # of in 1 pakket van 100
 
 Elk level wordt bij het bouwen gecontroleerd (geen overlap, oplossing speelt door tot een leeg bord). Daarna committen en pushen.
 Let op: de game moet via http(s) draaien (zoals GitHub Pages); vanaf `file://` werkt `fetch` niet en valt de game terug op live genereren.
+
+## Moeilijkheidsopbouw
+
+- Hoe verder, hoe minder makkelijke levels: vanaf level 80 geen "makkelijk" meer, vanaf level 130 vrijwel alleen moeilijk/expert, vanaf level 200 geen makkelijke en bijna geen gemiddelde.
+- Het label (Makkelijk / Gemiddeld / Moeilijk / Expert) volgt de echte moeilijkheid van het level.
+- **Open levels** (±35-45% van de gemiddelde en moeilijke levels vanaf 30): groot bord met losse blokken, zonder speciale onderdelen, maar met een lange oplossing.
